@@ -9,6 +9,7 @@ import {
 import { moneyDoubleField } from "../core/money/money-double-field";
 import type { LocalizedString, Money } from "@kira-joo/toolkit-common";
 import mongoose from "mongoose";
+import type { TrackingProviderId } from "../fulfilment/tracking/tracking-provider-ids";
 
 /**
  * Order timeline event types — the business lifecycle, not a generic audit
@@ -410,6 +411,9 @@ export class OrderSchema {
         carrierName: { type: String, required: true },
         trackingNumber: { type: String, required: true },
         url: { type: String, required: true },
+        integration: { type: String, enum: ["link", "api"], required: true },
+        provider: { type: String, required: false },
+        logoUrl: { type: String, required: false },
         updatedAt: { type: Date, required: true },
         updatedBy: { type: mongoose.Schema.Types.ObjectId, required: false },
       },
@@ -422,6 +426,10 @@ export class OrderSchema {
     carrierName: string;
     trackingNumber: string;
     url: string;
+    /** Frozen with the rest: "api" orders are polled through `provider`; "link" orders only carry the link. */
+    integration: "link" | "api";
+    provider?: TrackingProviderId;
+    logoUrl?: string;
     updatedAt: Date;
     updatedBy?: mongoose.Types.ObjectId;
   };

@@ -1,6 +1,7 @@
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
-import { MAX_CARRIERS, MAX_URL_TEMPLATE_LENGTH } from "../../fulfilment/carrier-tracking";
+import { CARRIER_INTEGRATIONS, MAX_CARRIERS, MAX_LOGO_URL_LENGTH, MAX_URL_TEMPLATE_LENGTH } from "../../fulfilment/carrier-tracking";
+import { TRACKING_PROVIDER_IDS, type TrackingProviderId } from "../../fulfilment/tracking/tracking-provider-ids";
 import { MONEY_INPUT_PATTERN } from "../../../common/format/money-input";
 
 // The one money pattern (bounded to what a BSON Double stores exactly) — see money-input.ts.
@@ -30,6 +31,19 @@ class CarrierDto {
   @IsString()
   @MaxLength(MAX_URL_TEMPLATE_LENGTH)
   urlTemplate!: string;
+
+  @IsIn(CARRIER_INTEGRATIONS)
+  integration!: "link" | "api";
+
+  /** Required iff `integration` is "api" (checked, with the registry, by `carrierListProblems`). */
+  @IsOptional()
+  @IsIn(TRACKING_PROVIDER_IDS)
+  provider?: TrackingProviderId;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_LOGO_URL_LENGTH)
+  logoUrl?: string;
 }
 
 export class UpdateFulfilmentSettingsDto {

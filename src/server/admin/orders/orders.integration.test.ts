@@ -353,7 +353,7 @@ describe("Admin Orders", () => {
   });
 
   describe("updateOrderTracking", () => {
-    const CARRIER = { key: "aramex", name: "Aramex", urlTemplate: "https://carrier.example/track/{tracking}" };
+    const CARRIER = { key: "aramex", name: "Aramex", urlTemplate: "https://carrier.example/track/{tracking}", integration: "link" as const };
     const seedShipped = async () => {
       await FulfilmentSettingsModel.create({ carriers: [CARRIER] });
       return seedOrder({ status: "SHIPPED", mode: "DELIVERY" });

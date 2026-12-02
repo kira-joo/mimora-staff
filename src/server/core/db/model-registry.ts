@@ -38,6 +38,7 @@ import { InventorySettingsModel } from "../../fulfilment/inventory-settings.sche
 import { NotificationSettingsModel } from "../../fulfilment/notification-settings.schema";
 import { OperatingHoursModel } from "../../fulfilment/operating-hours.schema";
 import { PaymentSettingsModel } from "../../fulfilment/payment-settings.schema";
+import { ShipmentTrackingCacheModel } from "../../fulfilment/tracking/shipment-tracking-cache.schema";
 import { PickupLocationModel } from "../../fulfilment/pickup-location.schema";
 import { AddressModel } from "../address.schema";
 import { ActivityLogModel } from "../activity-log.schema";
@@ -106,6 +107,7 @@ export const ALL_MODELS = [
   OperatingHoursModel,
   PaymentSettingsModel,
   PickupLocationModel,
+  ShipmentTrackingCacheModel,
 
   // Core
   AddressModel,

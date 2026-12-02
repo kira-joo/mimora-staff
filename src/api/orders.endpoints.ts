@@ -1,4 +1,5 @@
 import { MethodType, type Endpoint, type PaginatedResponse } from "@kira-joo/frontend-toolkit-core";
+import type { ShipmentTrackingResponse } from "src/server/fulfilment/tracking/tracking.types";
 
 /*
  * Wire types — what /api/admin/orders actually answers over JSON: Money as a
@@ -86,9 +87,14 @@ export interface OrderTracking {
   carrierName: string;
   trackingNumber: string;
   url: string;
+  integration?: "link" | "api";
+  provider?: string;
+  logoUrl?: string;
   updatedAt: string;
   updatedByName?: string;
 }
+
+export type { ShipmentStatus, ShipmentTrackingResponse, ShipmentTrackingView, TrackingEvent } from "src/server/fulfilment/tracking/tracking.types";
 
 export interface OrderDetail {
   _id: string;
@@ -177,6 +183,17 @@ export const transitionOrderEndpoint: Endpoint<{
 export const updateOrderTrackingEndpoint: Endpoint<{ params: { id: string }; body: { carrierKey: string; trackingNumber: string }; returnType: unknown }> = {
   url: `${ADMIN}/orders/:id/tracking`,
   methodType: MethodType.PUT,
+};
+
+export const getShipmentTrackingEndpoint: Endpoint<{ params: { id: string }; returnType: ShipmentTrackingResponse }> = {
+  url: `${ADMIN}/orders/:id/shipment-tracking`,
+  methodType: MethodType.GET,
+};
+
+/** Staff-forced refresh from the carrier; throttled to once a minute per shipment (429). */
+export const refreshShipmentTrackingEndpoint: Endpoint<{ params: { id: string }; returnType: ShipmentTrackingResponse }> = {
+  url: `${ADMIN}/orders/:id/shipment-tracking/refresh`,
+  methodType: MethodType.POST,
 };
 
 export interface BoardCard {

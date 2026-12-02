@@ -111,6 +111,9 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
           carrierName: order.tracking.carrierName,
           trackingNumber: order.tracking.trackingNumber,
           url: order.tracking.url,
+          integration: order.tracking.integration,
+          provider: order.tracking.provider,
+          logoUrl: order.tracking.logoUrl,
           updatedAt: order.tracking.updatedAt,
           updatedByName: order.tracking.updatedBy ? staffName.get(order.tracking.updatedBy.toString()) : undefined,
         }

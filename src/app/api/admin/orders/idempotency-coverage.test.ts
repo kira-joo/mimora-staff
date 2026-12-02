@@ -14,6 +14,7 @@ const WRITE_EXPORT = /export const (POST|PUT|PATCH|DELETE)\s*=/;
 
 const EXEMPT: Record<string, string> = {
   "orders/expire-unpaid/route.ts": "Naturally idempotent: a cancelled order no longer matches the sweep, so a repeat cancels nothing further.",
+  "orders/[id]/shipment-tracking/refresh/route.ts": "Moves no money and no stock: it re-reads the carrier's public tracking, and is throttled per shipment (429) so a repeat is refused.",
   "returns/[id]/approve/route.ts": "A status decision that moves no money and no stock; the state machine refuses a repeat with a 409.",
   "returns/[id]/reject/route.ts": "A status decision that moves no money and no stock; the state machine refuses a repeat with a 409.",
 };

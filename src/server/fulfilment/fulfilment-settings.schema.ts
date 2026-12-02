@@ -2,6 +2,7 @@ import { MongoField, MongoSchema, createMongoModel } from "@kira-joo/backend-too
 import { moneyDoubleField } from "../core/money/money-double-field";
 import type { Money } from "@kira-joo/toolkit-common";
 import mongoose from "mongoose";
+import type { TrackingProviderId } from "./tracking/tracking-provider-ids";
 
 /**
  * FulfilmentSettings — merchant-configured switches for how orders move.
@@ -122,15 +123,27 @@ export class FulfilmentSettingsSchema {
 
   /**
    * The carriers staff can choose when an order ships. A carrier is a name plus a URL template containing
-   * `{tracking}` (https only — `carrier-tracking.ts` validates it). An order SNAPSHOTS the carrier's name and the
+   * `{tracking}` (https only — `carrier-tracking.ts` validates it), plus how it is tracked: `integration` "link" (a link only) or "api" (bound to a code-defined provider adapter) and an optional https `logoUrl`. An order SNAPSHOTS the carrier's name and the
    * resolved link when staff enter a tracking number, so editing or removing a carrier here never changes a link
    * a customer already has. Empty means no carrier is configured and tracking cannot be entered.
    */
   @MongoField({
-    type: [new mongoose.Schema({ key: { type: String, required: true }, name: { type: String, required: true }, urlTemplate: { type: String, required: true } }, { _id: false })],
+    type: [
+      new mongoose.Schema(
+        {
+          key: { type: String, required: true },
+          name: { type: String, required: true },
+          urlTemplate: { type: String, required: true },
+          integration: { type: String, enum: ["link", "api"], required: true },
+          provider: { type: String, required: false },
+          logoUrl: { type: String, required: false },
+        },
+        { _id: false }
+      ),
+    ],
     default: () => [],
   })
-  carriers!: Array<{ key: string; name: string; urlTemplate: string }>;
+  carriers!: Array<{ key: string; name: string; urlTemplate: string; integration: "link" | "api"; provider?: TrackingProviderId; logoUrl?: string }>;
 }
 
 export const FulfilmentSettingsModel = createMongoModel("FulfilmentSettings", FulfilmentSettingsSchema);
