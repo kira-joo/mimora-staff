@@ -4,6 +4,7 @@ import { ServiceUnavailableError } from "@kira-joo/backend-toolkit-core";
 import { fulfilmentSettingsRepository, orderLineRepository, orderRepository, paymentProofRepository, staffUserRepository } from "../../core/repositories";
 import { privateAssets } from "../../core/assets/asset-providers";
 import { PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS } from "../../core/assets/upload-policies";
+import { resolveLineProducts } from "./resolve-line-products";
 import type { WithTimestamps } from "../../core/with-timestamps";
 
 export interface OrderDetailOptions {
@@ -45,6 +46,8 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     sort: { field: "lineNumber", order: SortOrder.ASC },
   });
 
+  const lineProducts = await resolveLineProducts(lines);
+
   const proofs = options.canViewPaymentProofs
     ? await paymentProofRepository.findAll({ where: { orderId: order._id }, sort: { field: "submittedAt", order: SortOrder.DESC } })
     : undefined;
@@ -72,6 +75,9 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     lines: lines.map((line) => ({
       lineNumber: line.lineNumber,
       variantId: line.variantId.toString(),
+      /** Read-only enrichment: set only while the product still exists, so the page can link to it. Never part of the snapshot. */
+      productId: lineProducts.get(line.lineNumber)?.productId,
+      imageUrl: lineProducts.get(line.lineNumber)?.imageUrl,
       sku: line.sku,
       productName: line.productName,
       variantDescription: line.variantDescription,

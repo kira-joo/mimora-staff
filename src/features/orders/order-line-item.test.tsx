@@ -1,0 +1,30 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { OrderLineItem } from "./order-line-item";
+
+const render = (line: Parameters<typeof OrderLineItem>[0]["line"]) => renderToStaticMarkup(<OrderLineItem line={line} />);
+
+describe("OrderLineItem", () => {
+  it("links only the name to the staff product page and shows the image", () => {
+    const html = render({ productId: "p1", imageUrl: "https://img.test/a.jpg", productName: "Linen Shirt", variantDescription: "Blue / M" });
+    expect(html).toContain('href="/catalog/products/p1"');
+    expect((html.match(/<a /g) ?? []).length).toBe(1);
+    expect(html).toContain('src="https://img.test/a.jpg"');
+    expect(html).toContain("object-contain");
+    expect(html).toContain('dir="auto"');
+  });
+
+  it("renders a placeholder, same box, when there is no image", () => {
+    const html = render({ productId: "p1", productName: "Linen Shirt", variantDescription: "" });
+    expect(html).not.toContain("<img");
+    expect(html).toContain('data-testid="line-thumb"');
+    expect(html).toContain("width:48px");
+  });
+
+  it("shows no link for a deleted product but keeps the name", () => {
+    const html = render({ productName: "قميص كتان Linen", variantDescription: "أزرق / M" });
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("قميص كتان Linen");
+  });
+});

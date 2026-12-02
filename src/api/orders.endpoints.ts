@@ -45,6 +45,10 @@ export interface ListOrdersQuery {
 export interface OrderLine {
   lineNumber: number;
   variantId: string;
+  /** Present only while the product still exists (resolved at read time, not part of the order snapshot). */
+  productId?: string;
+  /** The product's primary image today; absent when it has none or the product is gone. */
+  imageUrl?: string;
   sku: string;
   /** Snapshotted at purchase in the shopper's language — a single string, not a localized pair. */
   productName: string;
