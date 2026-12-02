@@ -100,7 +100,7 @@ describe("GET /api/shop/orders/[orderNumber] — notes, tracking and invoice num
       notes: "Leave with the neighbour",
       status: "SHIPPED",
       fulfilment: { mode: "DELIVERY", fee: new Decimal("0"), addressSnapshot: { recipientName: "Sara", phone: "1", addressLine1: "x", city: "c", governorate: "g" } },
-      tracking: { carrierKey: "aramex", carrierName: "Aramex", trackingNumber: "123", url: "https://aramex.example/123", updatedAt: new Date() },
+      tracking: { carrierKey: "aramex", carrierName: "Aramex", trackingNumber: "123", url: "https://aramex.example/123", integration: "link", updatedAt: new Date() },
     });
     const { body } = await callShopRoute(DETAIL, "/x", { params: { orderNumber: doc.orderNumber }, headers: token(doc) });
     expect(body.notes).toBe("Leave with the neighbour");

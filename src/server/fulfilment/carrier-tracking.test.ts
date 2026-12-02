@@ -2,7 +2,7 @@ import { ValidationFailedError } from "@kira-joo/backend-toolkit-core";
 import { describe, expect, it } from "vitest";
 import { buildTrackingSnapshot, carrierListProblems, resolveTrackingUrl, validateTrackingNumber, validateUrlTemplate, type Carrier } from "./carrier-tracking";
 
-const ARAMEX: Carrier = { key: "aramex", name: "Aramex", urlTemplate: "https://www.aramex.com/track/results?ShipmentNumber={tracking}" };
+const ARAMEX: Carrier = { key: "aramex", name: "Aramex", urlTemplate: "https://www.aramex.com/track/results?ShipmentNumber={tracking}", integration: "link" };
 
 describe("validateUrlTemplate", () => {
   it("accepts an https template with {tracking} in the path or the query", () => {
@@ -52,22 +52,22 @@ describe("resolveTrackingUrl", () => {
 
 describe("carrierListProblems", () => {
   it("is empty for a good list, including an empty one", () => {
-    expect(carrierListProblems([ARAMEX, { key: "bosta", name: "Bosta", urlTemplate: "https://bosta.co/tracking/{tracking}" }])).toEqual([]);
+    expect(carrierListProblems([ARAMEX, { key: "bosta", name: "Bosta", urlTemplate: "https://bosta.co/tracking/{tracking}", integration: "link" }])).toEqual([]);
     expect(carrierListProblems([])).toEqual([]);
   });
 
   it("reports each problem against the field the form can show it on", () => {
     const problems = carrierListProblems([
-      { key: "Bad Key", name: "  ", urlTemplate: "http://x.example/{tracking}" },
-      { key: "ok", name: "Ok", urlTemplate: "https://ok.example/{tracking}" },
-      { key: "ok", name: "Ok again", urlTemplate: "https://ok.example/{tracking}" },
+      { key: "Bad Key", name: "  ", urlTemplate: "http://x.example/{tracking}", integration: "link" },
+      { key: "ok", name: "Ok", urlTemplate: "https://ok.example/{tracking}", integration: "link" as const },
+      { key: "ok", name: "Ok again", urlTemplate: "https://ok.example/{tracking}", integration: "link" as const },
     ]);
     expect(problems.map((problem) => problem.field).sort()).toEqual(["carriers.0.key", "carriers.0.name", "carriers.0.urlTemplate", "carriers.2.key"]);
     expect(problems.find((problem) => problem.field === "carriers.2.key")!.messages[0]).toMatch(/used twice/);
   });
 
   it("caps the list", () => {
-    const many = Array.from({ length: 21 }, (_, index) => ({ key: `c${index}`, name: `C${index}`, urlTemplate: "https://c.example/{tracking}" }));
+    const many = Array.from({ length: 21 }, (_, index) => ({ key: `c${index}`, name: `C${index}`, urlTemplate: "https://c.example/{tracking}", integration: "link" as const }));
     expect(carrierListProblems(many).some((problem) => problem.field === "carriers")).toBe(true);
   });
 });
@@ -84,7 +84,13 @@ describe("buildTrackingSnapshot", () => {
       carrierName: "Aramex",
       trackingNumber: "123456",
       url: "https://www.aramex.com/track/results?ShipmentNumber=123456",
+      integration: "link",
     });
+  });
+
+  it("freezes the integration, provider and logo of an api carrier onto the snapshot", () => {
+    const post: Carrier = { key: "egypt-post", name: "Egypt Post", urlTemplate: "https://x.example/t/{tracking}", integration: "api", provider: "egypt-post", logoUrl: "https://x.example/logo.png" };
+    expect(buildTrackingSnapshot({ carrierKey: "egypt-post", trackingNumber: "EJ609907743EG" }, [post])).toMatchObject({ integration: "api", provider: "egypt-post", logoUrl: "https://x.example/logo.png" });
   });
 
   it("validates carrier and number TOGETHER: either one alone is refused, naming the missing field", () => {
@@ -114,5 +120,30 @@ describe("buildTrackingSnapshot", () => {
     };
     expect(problems({ carrierKey: "dhl", trackingNumber: "123" })).toEqual([{ field: "carrierKey", messages: ["This carrier is not configured."] }]);
     expect(problems({ carrierKey: "aramex", trackingNumber: "a<b" }).map((problem) => problem.field)).toEqual(["trackingNumber"]);
+  });
+});
+
+describe("carrier integration, provider and logo", () => {
+  const base = { key: "ep", name: "Egypt Post", urlTemplate: "https://x.example/t/{tracking}" };
+  const fields = (carrier: object) => carrierListProblems([carrier as Carrier]).map((problem) => problem.field);
+
+  it("accepts link, and api with a registered provider and an https logo", () => {
+    expect(fields({ ...base, integration: "link" })).toEqual([]);
+    expect(fields({ ...base, integration: "api", provider: "egypt-post", logoUrl: "https://x.example/logo.svg" })).toEqual([]);
+  });
+
+  it("requires a provider iff integration is api, and the provider must be registered", () => {
+    expect(fields({ ...base, integration: "api" })).toEqual(["carriers.0.provider"]);
+    expect(fields({ ...base, integration: "api", provider: "dhl" })).toEqual(["carriers.0.provider"]);
+    expect(fields({ ...base, integration: "link", provider: "egypt-post" })).toEqual(["carriers.0.provider"]);
+  });
+
+  it("refuses an unknown or missing integration", () => {
+    expect(fields({ ...base, integration: "soap" })).toEqual(["carriers.0.integration"]);
+    expect(fields({ ...base })).toEqual(["carriers.0.integration"]);
+  });
+
+  it.each([["http://x.example/l.png"], ["javascript:alert(1)"], ["https://user:pw@x.example/l.png"], ["https://x.example/a b.png"], [""], [`https://x.example/${"a".repeat(500)}`]])("refuses logo %s", (logoUrl) => {
+    expect(fields({ ...base, integration: "link", logoUrl })).toEqual(["carriers.0.logoUrl"]);
   });
 });

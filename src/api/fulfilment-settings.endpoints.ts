@@ -7,6 +7,10 @@ export interface Carrier {
   key: string;
   name: string;
   urlTemplate: string;
+  /** "link": only a tracking link is shown. "api": progress is also fetched from `provider`. */
+  integration: "link" | "api";
+  provider?: "egypt-post";
+  logoUrl?: string;
 }
 
 /** Money is a decimal string on the wire; optional until the merchant sets it. */

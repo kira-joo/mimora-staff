@@ -42,6 +42,7 @@ import { InvoiceSequenceModel } from "../invoices/invoice-sequence.schema";
 import { ReturnSequenceModel } from "../commerce/return-sequence.schema";
 import { StockMovementModel } from "../catalog/stock-movement.schema";
 import { RateLimitModel } from "./rate-limit/rate-limit.schema";
+import { ShipmentTrackingCacheModel } from "../fulfilment/tracking/shipment-tracking-cache.schema";
 import { StaffNotificationModel } from "../notifications/staff-notification.schema";
 import type { AddressSchema } from "./address.schema";
 import type { WishlistSchema } from "../commerce/wishlist.schema";
@@ -53,6 +54,7 @@ import type { InvoiceSequenceSchema } from "../invoices/invoice-sequence.schema"
 import type { ReturnSequenceSchema } from "../commerce/return-sequence.schema";
 import type { StockMovementSchema } from "../catalog/stock-movement.schema";
 import type { RateLimitSchema } from "./rate-limit/rate-limit.schema";
+import type { ShipmentTrackingCacheSchema } from "../fulfilment/tracking/shipment-tracking-cache.schema";
 import type { StaffNotificationSchema } from "../notifications/staff-notification.schema";
 import type { CustomerSchema } from "../identity/customer.schema";
 import type { ConsentEventSchema } from "../identity/consent-event.schema";
@@ -306,6 +308,12 @@ export const wishlistRepository = createMongooseRepository<WishlistSchema>({
 export const idempotencyRecordRepository = createMongooseRepository<IdempotencyRecordSchema>({
   model: IdempotencyRecordModel,
   entityName: "IdempotencyRecord",
+});
+
+/** Shipment tracking cache — database-only; the fetch lives in `fulfilment/tracking/shipment-tracking-service.ts`. */
+export const shipmentTrackingCacheRepository = createMongooseRepository<ShipmentTrackingCacheSchema>({
+  model: ShipmentTrackingCacheModel,
+  entityName: "ShipmentTrackingCache",
 });
 
 /** Fixed-window counters — see `rate-limit/enforce-rate-limit.ts`. */

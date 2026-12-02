@@ -1,18 +1,29 @@
 import { ValidationFailedError } from "@kira-joo/backend-toolkit-core";
+import { TRACKING_PROVIDER_IDS, isTrackingProviderId, type TrackingProviderId } from "./tracking/tracking-provider-ids";
 
 /**
  * Carrier tracking links: a store configures the carriers it uses, each with a URL template, and staff enter a
  * carrier + tracking number on an order. Pure — no I/O — so the same rules run in the settings route, the
  * transition route, and the tests.
  *
- * There is no carrier integration here (a v2 item): a carrier is a name and a link pattern, nothing more.
+ * A carrier is a name and a link pattern (`integration: "link"`: the link is only ever shown, never fetched), or
+ * additionally bound to a code-defined provider adapter (`integration: "api"`) that fetches the shipment's progress.
+ * The link template is never fetched server-side; the provider's endpoint is a constant inside its adapter.
  */
 export const TRACKING_PLACEHOLDER = "{tracking}";
+
+export type CarrierIntegration = "link" | "api";
+export const CARRIER_INTEGRATIONS: readonly CarrierIntegration[] = ["link", "api"];
 
 export interface Carrier {
   key: string;
   name: string;
   urlTemplate: string;
+  integration: CarrierIntegration;
+  /** Required when `integration` is "api", absent otherwise. */
+  provider?: TrackingProviderId;
+  /** Optional https image URL shown beside the carrier name. */
+  logoUrl?: string;
 }
 
 /** What staff enter. Both fields or neither. */
@@ -27,6 +38,9 @@ export interface TrackingSnapshot {
   carrierName: string;
   trackingNumber: string;
   url: string;
+  integration: CarrierIntegration;
+  provider?: TrackingProviderId;
+  logoUrl?: string;
 }
 
 export interface FieldProblem {
@@ -39,6 +53,24 @@ const TRACKING_NUMBER = /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/;
 export const MAX_CARRIERS = 20;
 export const MAX_TRACKING_NUMBER_LENGTH = 64;
 export const MAX_URL_TEMPLATE_LENGTH = 500;
+export const MAX_LOGO_URL_LENGTH = 500;
+
+/** Why a logo URL is unusable, or `undefined`: an https URL with a host, no credentials, no spaces. */
+export function validateLogoUrl(logoUrl: string): string | undefined {
+  if (typeof logoUrl !== "string" || logoUrl.length === 0) return "The logo URL is empty.";
+  if (logoUrl.length > MAX_LOGO_URL_LENGTH) return `The logo URL must be at most ${MAX_LOGO_URL_LENGTH} characters.`;
+  if (/\s/.test(logoUrl)) return "The logo URL must not contain spaces.";
+  if (!logoUrl.startsWith("https://")) return "The logo URL must start with https://.";
+  let parsed: URL;
+  try {
+    parsed = new URL(logoUrl);
+  } catch {
+    return "The logo URL is not a valid URL.";
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname) return "The logo URL must be an https URL with a host.";
+  if (parsed.username || parsed.password) return "The logo URL must not contain credentials.";
+  return undefined;
+}
 
 /**
  * Why a template is unusable, or `undefined` when it is fine.
@@ -103,6 +135,19 @@ export function carrierListProblems(carriers: readonly Carrier[]): FieldProblem[
     if (carrier.name.trim().length === 0 || carrier.name.length > 80) problems.push({ field: `${at}.name`, messages: ["A carrier name is 1 to 80 characters."] });
     const templateProblem = validateUrlTemplate(carrier.urlTemplate);
     if (templateProblem) problems.push({ field: `${at}.urlTemplate`, messages: [templateProblem] });
+
+    if (!CARRIER_INTEGRATIONS.includes(carrier.integration)) {
+      problems.push({ field: `${at}.integration`, messages: ['The integration is "link" or "api".'] });
+    } else if (carrier.integration === "api") {
+      if (carrier.provider === undefined || carrier.provider === null) problems.push({ field: `${at}.provider`, messages: ["Choose the tracking provider for this carrier."] });
+      else if (!isTrackingProviderId(carrier.provider)) problems.push({ field: `${at}.provider`, messages: [`Unknown tracking provider. Available: ${TRACKING_PROVIDER_IDS.join(", ")}.`] });
+    } else if (carrier.provider !== undefined && carrier.provider !== null) {
+      problems.push({ field: `${at}.provider`, messages: ['A provider can only be set when the integration is "api".'] });
+    }
+    if (carrier.logoUrl !== undefined && carrier.logoUrl !== null) {
+      const logoProblem = validateLogoUrl(carrier.logoUrl);
+      if (logoProblem) problems.push({ field: `${at}.logoUrl`, messages: [logoProblem] });
+    }
   });
   return problems;
 }
@@ -130,5 +175,13 @@ export function buildTrackingSnapshot(input: TrackingInput, carriers: readonly C
   const numberProblem = validateTrackingNumber(trackingNumber!);
   if (numberProblem) throw new ValidationFailedError([{ field: "trackingNumber", messages: [numberProblem] }]);
 
-  return { carrierKey: carrier.key, carrierName: carrier.name, trackingNumber: trackingNumber!, url: resolveTrackingUrl(carrier.urlTemplate, trackingNumber!) };
+  return {
+    carrierKey: carrier.key,
+    carrierName: carrier.name,
+    trackingNumber: trackingNumber!,
+    url: resolveTrackingUrl(carrier.urlTemplate, trackingNumber!),
+    integration: carrier.integration,
+    ...(carrier.integration === "api" && carrier.provider ? { provider: carrier.provider } : {}),
+    ...(carrier.logoUrl ? { logoUrl: carrier.logoUrl } : {}),
+  };
 }

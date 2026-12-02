@@ -32,8 +32,8 @@ const getDetail = (await import("./[id]/route")).GET as RouteHandler;
 const putSettings = (await import("../fulfilment-settings/route")).PUT as RouteHandler;
 
 const CARRIERS = [
-  { key: "aramex", name: "Aramex", urlTemplate: "https://aramex.example/track?n={tracking}" },
-  { key: "bosta", name: "Bosta", urlTemplate: "https://bosta.example/t/{tracking}" },
+  { key: "aramex", name: "Aramex", urlTemplate: "https://aramex.example/track?n={tracking}", integration: "link" as const },
+  { key: "bosta", name: "Bosta", urlTemplate: "https://bosta.example/t/{tracking}", integration: "link" as const },
 ];
 
 const clean = () => Promise.all([OrderModel.deleteMany({}), OrderLineModel.deleteMany({}), CustomerModel.deleteMany({}), FulfilmentSettingsModel.deleteMany({}), removeHarnessStaff()]);
@@ -96,7 +96,7 @@ describe("shipping with tracking", () => {
     const owner = await signInAsOwner();
     const doc = await seed();
     await status(owner, doc, { status: "SHIPPED", carrierKey: "aramex", trackingNumber: "AB123" });
-    await FulfilmentSettingsModel.updateMany({}, { $set: { carriers: [{ key: "aramex", name: "Aramex Express", urlTemplate: "https://new.example/{tracking}" }] } });
+    await FulfilmentSettingsModel.updateMany({}, { $set: { carriers: [{ key: "aramex", name: "Aramex Express", urlTemplate: "https://new.example/{tracking}", integration: "link" as const }] } });
     expect((await reload(doc))?.tracking).toMatchObject({ carrierName: "Aramex", url: "https://aramex.example/track?n=AB123" });
   });
 
@@ -205,16 +205,16 @@ describe("carriers in fulfilment settings", () => {
 
   it("saves a valid list, replacing the old one", async () => {
     const owner = await signInAsOwner();
-    expect((await put(owner, [{ key: "dhl", name: "DHL", urlTemplate: "https://dhl.example/{tracking}" }])).status).toBe(200);
+    expect((await put(owner, [{ key: "dhl", name: "DHL", urlTemplate: "https://dhl.example/{tracking}", integration: "link" as const }])).status).toBe(200);
     expect((await FulfilmentSettingsModel.findOne().lean())?.carriers.map((carrier) => carrier.key)).toEqual(["dhl"]);
   });
 
   it.each([
-    ["http", [{ key: "x", name: "X", urlTemplate: "http://x.example/{tracking}" }]],
-    ["no placeholder", [{ key: "x", name: "X", urlTemplate: "https://x.example/track" }]],
-    ["javascript:", [{ key: "x", name: "X", urlTemplate: "javascript:alert({tracking})" }]],
-    ["duplicate keys", [{ key: "x", name: "X", urlTemplate: "https://x.example/{tracking}" }, { key: "x", name: "Y", urlTemplate: "https://y.example/{tracking}" }]],
-    ["a bad key", [{ key: "Bad Key", name: "X", urlTemplate: "https://x.example/{tracking}" }]],
+    ["http", [{ key: "x", name: "X", urlTemplate: "http://x.example/{tracking}", integration: "link" as const }]],
+    ["no placeholder", [{ key: "x", name: "X", urlTemplate: "https://x.example/track", integration: "link" as const }]],
+    ["javascript:", [{ key: "x", name: "X", urlTemplate: "javascript:alert({tracking})", integration: "link" as const }]],
+    ["duplicate keys", [{ key: "x", name: "X", urlTemplate: "https://x.example/{tracking}", integration: "link" as const }, { key: "x", name: "Y", urlTemplate: "https://y.example/{tracking}", integration: "link" as const }]],
+    ["a bad key", [{ key: "Bad Key", name: "X", urlTemplate: "https://x.example/{tracking}", integration: "link" as const }]],
   ])("refuses %s and leaves the saved list alone", async (_label, carriers) => {
     const owner = await signInAsOwner();
     expect((await put(owner, carriers)).status).toBe(400);

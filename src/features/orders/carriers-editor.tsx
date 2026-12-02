@@ -3,6 +3,7 @@
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { CustomButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { CustomInput } from "@kira-joo/frontend-toolkit-tailwind/inputs";
+import { CustomSelect } from "@kira-joo/frontend-toolkit-tailwind/select";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +12,7 @@ import { AppPermission } from "src/common/authorization/authorization-registry";
 import { useActionKeys } from "src/common/feedback/idempotency-key";
 import { runAction } from "src/common/feedback/run-action";
 import { usePermission } from "src/features/auth/use-permission";
+import { TRACKING_PROVIDER_IDS, TRACKING_PROVIDER_LABELS } from "src/server/fulfilment/tracking/tracking-provider-ids";
 import { MAX_CARRIERS, TRACKING_PLACEHOLDER, carrierListProblems, resolveTrackingUrl, validateUrlTemplate } from "src/server/fulfilment/carrier-tracking";
 
 const slugify = (name: string) =>
@@ -61,7 +63,7 @@ export function CarriersEditor({ initial }: { initial: Carrier[] }) {
         Carriers
       </h2>
       <p className="mt-1 text-[14px] text-[var(--st-ink-muted)]">
-        The carriers you can choose when marking an order shipped. The tracking link must be https and contain <code className="st-figure break-all">{TRACKING_PLACEHOLDER}</code> where the number goes, for example{" "}
+        The carriers you can choose when marking an order shipped. With live status, the order shows the carrier&apos;s own progress and keeps the tracking link as a fallback. The tracking link must be https and contain <code className="st-figure break-all">{TRACKING_PLACEHOLDER}</code> where the number goes, for example{" "}
         <code className="st-figure break-all">https://carrier.example/track/{TRACKING_PLACEHOLDER}</code>.
       </p>
 
@@ -92,6 +94,45 @@ export function CarriersEditor({ initial }: { initial: Carrier[] }) {
                   </CustomButton>
                 </div>
               ) : null}
+              <div className="grid gap-3 md:col-span-3 md:grid-cols-2">
+                <CustomSelect<string>
+                  label="Tracking"
+                  options={[
+                    { value: "link", label: "Link only" },
+                    { value: "api", label: "Live status from the carrier" },
+                  ]}
+                  value={carrier.integration}
+                  disabled={!canUpdate}
+                  error={problemFor(`carriers.${index}.integration`)}
+                  onChange={(value) => {
+                    const integration = value === "api" ? "api" : "link";
+                    change(index, integration === "api" ? { integration, provider: carrier.provider ?? TRACKING_PROVIDER_IDS[0] } : { integration, provider: undefined });
+                  }}
+                />
+                {carrier.integration === "api" ? (
+                  <CustomSelect<string>
+                    label="Provider"
+                    placeholder="Choose a provider"
+                    options={TRACKING_PROVIDER_IDS.map((id) => ({ value: id, label: TRACKING_PROVIDER_LABELS[id] }))}
+                    value={carrier.provider ?? ""}
+                    disabled={!canUpdate}
+                    error={problemFor(`carriers.${index}.provider`)}
+                    onChange={(value) => change(index, { provider: TRACKING_PROVIDER_IDS.find((id) => id === value) })}
+                  />
+                ) : null}
+                <div className="md:col-span-2">
+                  <CustomInput
+                    label="Logo URL (optional)"
+                    dir="ltr"
+                    value={carrier.logoUrl ?? ""}
+                    maxLength={500}
+                    disabled={!canUpdate}
+                    placeholder="https://carrier.example/logo.png"
+                    error={problemFor(`carriers.${index}.logoUrl`)}
+                    onChange={(event) => change(index, { logoUrl: event.target.value.trim() === "" ? undefined : event.target.value })}
+                  />
+                </div>
+              </div>
               <div className="md:col-span-3">
                 <CustomInput
                   label="Tracking link"
@@ -116,7 +157,7 @@ export function CarriersEditor({ initial }: { initial: Carrier[] }) {
 
       {canUpdate ? (
         <div className="mt-4 flex flex-wrap gap-3">
-          <CustomButton variant="outline" disabled={carriers.length >= MAX_CARRIERS} onClick={() => setCarriers((current) => [...current, { key: "", name: "", urlTemplate: "" }])}>
+          <CustomButton variant="outline" disabled={carriers.length >= MAX_CARRIERS} onClick={() => setCarriers((current) => [...current, { key: "", name: "", urlTemplate: "", integration: "link" }])}>
             <Plus aria-hidden="true" className="size-4" />
             Add carrier
           </CustomButton>
