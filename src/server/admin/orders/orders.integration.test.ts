@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { toMoney } from "@kira-joo/toolkit-common";
+import { toMoney, type ImageAsset } from "@kira-joo/toolkit-common";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { orderRepository, productRepository } from "../../core/repositories";
 import { connectToDatabase } from "../../core/db/connect";
@@ -137,6 +137,59 @@ describe("Admin Orders", () => {
     it("leaves terms acceptance absent on an order placed before it was recorded", async () => {
       const order = await seedOrder();
       expect((await getOrderDetailAdmin(order._id.toString())).termsVersionAccepted).toBeUndefined();
+    });
+
+    describe("line enrichment — product link and image", () => {
+      const image = (name: string): ImageAsset => ({ provider: "cloudinary" as ImageAsset["provider"], publicId: name, secureUrl: `https://img.test/${name}.jpg`, format: "jpg", width: 10, height: 10, bytes: 1 });
+
+      async function seedProduct(images: ImageAsset[]) {
+        const category = await CategoryModel.create({ slug: `cat-${new mongoose.Types.ObjectId()}` });
+        const product = await ProductModel.create({ slug: `p-${new mongoose.Types.ObjectId()}`, categoryId: category._id, lifecycle: "published", name: { en: "P", ar: "م" }, images });
+        const variant = await VariantModel.create({ productId: product._id, sku: `SKU-${new mongoose.Types.ObjectId()}`, variantKey: `key-${new mongoose.Types.ObjectId()}`, price: toMoney("10.00"), stock: 5 });
+        return { product, variant };
+      }
+      const line = (orderId: mongoose.Types.ObjectId, lineNumber: number, variantId: mongoose.Types.ObjectId, productId?: mongoose.Types.ObjectId) =>
+        OrderLineModel.create({ orderId, lineNumber, variantId, productId, sku: `S${lineNumber}`, productName: `Name ${lineNumber}`, variantDescription: "Default", quantity: 1, unitPrice: toMoney("10.00"), lineTotal: toMoney("10.00") });
+
+      it("resolves id and primary image for every line with one product query, tolerating a missing image, a deleted product and a legacy line", async () => {
+        const withImages = await seedProduct([image("first"), image("second")]);
+        const noImage = await seedProduct([]);
+        const deleted = await seedProduct([image("gone")]);
+        const legacy = await seedProduct([image("legacy")]);
+        const order = await seedOrder();
+        await line(order._id, 1, withImages.variant._id, withImages.product._id);
+        await line(order._id, 2, noImage.variant._id, noImage.product._id);
+        await line(order._id, 3, deleted.variant._id, deleted.product._id);
+        await line(order._id, 4, legacy.variant._id); // placed before productId was snapshotted
+        await ProductModel.deleteOne({ _id: deleted.product._id });
+
+        const productFind = vi.spyOn(ProductModel, "find");
+        const variantFind = vi.spyOn(VariantModel, "find");
+        injectedSpies.push(productFind, variantFind);
+        const detail = await getOrderDetailAdmin(order._id.toString());
+
+        expect(productFind).toHaveBeenCalledTimes(1);
+        expect(variantFind).toHaveBeenCalledTimes(1); // one batch for the legacy line(s), not one per line
+        const [l1, l2, l3, l4] = detail.lines;
+        expect(l1).toMatchObject({ productId: withImages.product._id.toString(), imageUrl: "https://img.test/first.jpg" });
+        expect(l2).toMatchObject({ productId: noImage.product._id.toString(), imageUrl: undefined });
+        expect(l3).toMatchObject({ productId: undefined, imageUrl: undefined, productName: "Name 3" });
+        expect(l4).toMatchObject({ productId: legacy.product._id.toString(), imageUrl: "https://img.test/legacy.jpg" });
+      });
+
+      it("does not query variants when every line carries its productId, and writes nothing to the snapshot", async () => {
+        const a = await seedProduct([image("a")]);
+        const order = await seedOrder();
+        await line(order._id, 1, a.variant._id, a.product._id);
+        const variantFind = vi.spyOn(VariantModel, "find");
+        injectedSpies.push(variantFind);
+
+        await getOrderDetailAdmin(order._id.toString());
+
+        expect(variantFind).not.toHaveBeenCalled();
+        const stored = await OrderLineModel.findOne({ orderId: order._id }).lean();
+        expect(stored).not.toHaveProperty("imageUrl");
+      });
     });
 
     it("throws NotFoundError for a non-existent order", async () => {

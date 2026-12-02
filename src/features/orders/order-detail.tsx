@@ -10,6 +10,7 @@ import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/stat
 import { ORDER_STATUS, TONE_VAR, paymentMethodLabel } from "src/features/status/status-vocabulary";
 import { OrderActions } from "./order-actions";
 import { OrderDocuments } from "./order-documents";
+import { OrderLineItem } from "./order-line-item";
 import { TrackingPanel } from "./tracking-panel";
 import { OrderPaymentActions } from "src/features/payments/order-payment-actions";
 import { PaymentProofs } from "src/features/payments/payment-proofs";
@@ -76,14 +77,7 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
                   {order.lines.map((line) => (
                     <tr key={line.lineNumber} className="border-b border-[var(--st-line)] last:border-0">
                       <td className="py-2.5 pe-3">
-                        <span dir="auto" className="block font-medium">
-                          {line.productName}
-                        </span>
-                        {line.variantDescription ? (
-                          <span dir="auto" className="block text-[13px] text-[var(--st-ink-muted)]">
-                            {line.variantDescription}
-                          </span>
-                        ) : null}
+                        <OrderLineItem line={line} />
                       </td>
                       <td className="st-figure whitespace-nowrap py-2.5 pe-3">{line.sku}</td>
                       <td className="st-figure py-2.5 pe-3 text-end">{line.quantity}</td>
