@@ -30,7 +30,7 @@ export interface NormalizedTracking {
   events: TrackingEvent[];
 }
 
-export type UnavailableReason = "timeout" | "rate_limited" | "blocked" | "http_error" | "malformed" | "network";
+export type UnavailableReason = "configuration" | "timeout" | "rate_limited" | "blocked" | "http_error" | "malformed" | "network";
 
 export type ProviderOutcome = { kind: "found"; tracking: NormalizedTracking } | { kind: "not_found" } | { kind: "unavailable"; reason: UnavailableReason };
 

@@ -1,3 +1,4 @@
+import { normalizeTrackingBarcode } from "./tracking-barcode";
 import type { NormalizedTracking, ProviderOutcome, TrackingEvent } from "./tracking.types";
 
 /**
@@ -125,28 +126,35 @@ function chronological(events: TrackingEvent[]): TrackingEvent[] {
 
 export const isDeliveredEvent = (event: TrackingEvent) => event.stage === DELIVERED_STAGE || event.description === DELIVERED_DESCRIPTION;
 
-/**
- * Body → outcome. Decisions on the empty cases:
- * - `success: false` (e.g. an invalid barcode, with `errorMessages`) → `not_found`: the provider answered and says it
- *   does not know this number.
- * - `success: true` with a barcode echoed back but no usable steps → `found` with status `pending`: the provider
- *   recognises the number, nothing has been scanned yet.
- * - `success: true` with no barcode and no steps (null `data`) → `not_found`: nothing identifies a shipment.
- * - A body that is not an object, or has no boolean `success` → `malformed` (unavailable), not a verdict on the number.
- */
-export function parseEgyptPostBody(body: unknown): ProviderOutcome {
+/** Only recognised invalid-barcode responses are negative results. Other provider errors are temporary. */
+export function parseEgyptPostBody(body: unknown, expectedBarcode?: string): ProviderOutcome {
   const root = asRecord(body);
   if (!root || typeof root.success !== "boolean") return { kind: "unavailable", reason: "malformed" };
-  if (!root.success) return { kind: "not_found" };
+  if (!root.success) {
+    const errors = root.errorMessages;
+    const invalid = root.data == null && Array.isArray(errors) && errors.length > 0
+      && errors.every((error) => cleanText(error) === "رقم الشحنة غير صحيح");
+    return invalid ? { kind: "not_found" } : { kind: "unavailable", reason: "http_error" };
+  }
+  if (root.errorMessages != null && (!Array.isArray(root.errorMessages) || root.errorMessages.length > 0)) {
+    return { kind: "unavailable", reason: "http_error" };
+  }
+  if (root.data === null) return { kind: "not_found" };
 
   const data = asRecord(root.data);
-  const barcode = cleanText(data?.barcode);
-  const steps = Array.isArray(data?.data) ? (data!.data as unknown[]) : [];
-  const events = chronological(steps.map(parseEvent).filter((event): event is TrackingEvent => event !== null));
-  if (!barcode && events.length === 0) return { kind: "not_found" };
-
-  const current = events.find((event) => event.isCurrent) ?? events[events.length - 1];
-  const delivered = current ? isDeliveredEvent(current) : false;
+  if (!data || !Array.isArray(data.data)) return { kind: "unavailable", reason: "malformed" };
+  const barcode = cleanText(data.barcode);
+  if (!barcode && data.data.length === 0) return { kind: "not_found" };
+  if (!barcode || (expectedBarcode && (typeof data.barcode !== "string" || normalizeTrackingBarcode(barcode) !== expectedBarcode))) {
+    return { kind: "unavailable", reason: "malformed" };
+  }
+  if (expectedBarcode && data.data.some((event: unknown) => !asRecord(event))) {
+    return { kind: "unavailable", reason: "malformed" };
+  }
+  const events = chronological(data.data.map(parseEvent).filter((event): event is TrackingEvent => event !== null));
+  const latest = events[events.length - 1];
+  const current = [...events].reverse().find((event) => event.isCurrent) ?? latest;
+  const delivered = current === latest && current !== undefined && isDeliveredEvent(current);
   const tracking: NormalizedTracking = {
     status: events.length === 0 ? "pending" : delivered ? "delivered" : "in_transit",
     currentDescription: current?.description ?? null,

@@ -7,6 +7,8 @@ import { CustomerModel } from "src/server/identity/customer.schema";
 import { ShipmentTrackingCacheModel } from "src/server/fulfilment/tracking/shipment-tracking-cache.schema";
 import { deriveOrderAccessToken } from "src/server/shop/order/order-access-token";
 import { AppPermission, CustomPermission } from "src/common/authorization/authorization-registry";
+import { createRepositoryCacheStore } from "src/server/fulfilment/tracking/shipment-tracking-cache-store";
+import { cacheKey, createShipmentTrackingService } from "src/server/fulfilment/tracking/shipment-tracking-service";
 import type { ProviderOutcome } from "src/server/fulfilment/tracking/tracking.types";
 import { callShopRoute, type ShopRouteHandler } from "../../shop/test-support/shop-route-harness";
 import { removeHarnessStaff, signInAsOwner, signInWithPermissions, type AdminCaller, type RouteHandler } from "../test-support/admin-route-harness";
@@ -250,5 +252,104 @@ describe("GET /api/shop/orders/:orderNumber/shipment-tracking", () => {
     const owner = await customer();
     const order = await seed({ customerId: owner._id, guestName: undefined, guestPhone: undefined });
     expect((await shopGet(order.orderNumber, { headers: tokenHeader(order) })).status).toBe(404);
+  });
+});
+
+describe("MongoDB shipment refresh coordination", () => {
+  const subject = { provider: "egypt-post", trackingNumber: "EJ609907743EG" };
+  if (DELIVERED.kind !== "found") throw new Error("Expected delivered fixture");
+  const deliveredTracking = DELIVERED.tracking;
+  const transit = { ...deliveredTracking, status: "in_transit" as const, events: DELIVERED.tracking.events.slice(0, 1) };
+
+  function services(fetchTracking: (barcode: string) => Promise<ProviderOutcome>) {
+    let timestamp = Date.now();
+    const make = () => createShipmentTrackingService({
+      store: createRepositoryCacheStore(),
+      getProvider: () => ({ id: "egypt-post", label: "Egypt Post", fetchTracking }),
+      now: () => new Date(timestamp),
+    });
+    return { first: make(), second: make(), advance: (ms: number) => { timestamp += ms; } };
+  }
+
+  it("persists first lookups, advances only metadata on identical data, then persists delivery permanently", async () => {
+    let outcome: ProviderOutcome = { kind: "found", tracking: transit };
+    const fetch = vi.fn(async () => outcome);
+    const { first, second, advance } = services(fetch);
+    const key = cacheKey(subject);
+    const read = () => ShipmentTrackingCacheModel.findOne({ key }).lean().orFail();
+    await first.get(subject);
+    const initial = await read();
+    expect(initial.lastGood?.tracking).toEqual(transit);
+    expect(initial.expiresAt).toBeUndefined();
+
+    advance(299_999);
+    await second.get({ ...subject, trackingNumber: " ej609907743eg " });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    advance(1);
+    const writes = vi.spyOn(ShipmentTrackingCacheModel.collection, "findOneAndUpdate");
+    try {
+      await second.get(subject);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const update = writes.mock.calls.at(-1)?.[1];
+      expect(update).toMatchObject({ $set: { "lastGood.fetchedAt": expect.any(Date) } });
+      expect(update).not.toHaveProperty(["$set", "lastGood.tracking"]);
+      expect((await read()).lastGood!.fetchedAt.getTime()).toBe(initial.lastGood!.fetchedAt.getTime() + 300_000);
+    } finally {
+      writes.mockRestore();
+    }
+
+    outcome = DELIVERED;
+    advance(300_000);
+    await first.get(subject);
+    expect(await read()).toMatchObject({ deliveredAt: expect.any(Date), lastGood: { tracking: { status: "delivered", events: deliveredTracking.events } } });
+    advance(365 * 24 * 60 * 60_000);
+    expect(await second.get(subject)).toMatchObject({ status: "delivered" });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["cold", "stale"])("joins a concurrent %s refresh across instances while a different barcode proceeds", async (cacheState) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const fetch = vi.fn(async (barcode: string) => {
+      if (barcode === subject.trackingNumber) await gate;
+      return DELIVERED;
+    });
+    const { first, second, advance } = services(fetch);
+    if (cacheState === "stale") {
+      fetch.mockResolvedValueOnce({ kind: "found", tracking: transit });
+      expect(await first.get(subject)).toMatchObject({ status: "in_transit" });
+      advance(300_000);
+      fetch.mockClear();
+    }
+    const pending = first.get(subject);
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      const same = second.get(subject);
+      const other = await second.get({ ...subject, trackingNumber: "EJ000000001EG" });
+      expect(other.status).toBe("delivered");
+      expect(fetch.mock.calls.map(([barcode]) => barcode)).toEqual([subject.trackingNumber, "EJ000000001EG"]);
+      release();
+      expect(await same).toMatchObject({ status: "delivered" });
+    } finally {
+      release();
+      await pending;
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("reclaims an expired lease and fences a late write from its former owner", async () => {
+    const first = createRepositoryCacheStore();
+    const second = createRepositoryCacheStore();
+    const now = new Date();
+    const before = new Date(now.getTime() - 40_000);
+    const expired = { token: "expired", expiresAt: new Date(now.getTime() - 1) };
+    const active = { token: "active", expiresAt: new Date(now.getTime() + 40_000) };
+    expect(await first.claimRefresh(subject, null, expired, before)).toBe(true);
+    expect(await second.claimRefresh(subject, null, active, now)).toBe(true);
+    await expect(first.save(subject, expired, { lastOutcome: "not_found", fetchedAt: before }, null)).rejects.toThrow("lease expired");
+    await second.save(subject, active, { lastOutcome: "found", fetchedAt: now, lastGood: { tracking: transit, fetchedAt: now } }, null);
+    expect(await first.claimRefresh(subject, null, expired, now)).toBe(false);
+    expect(await first.read(cacheKey(subject))).toMatchObject({ lastOutcome: "found", lastGood: { tracking: transit } });
   });
 });

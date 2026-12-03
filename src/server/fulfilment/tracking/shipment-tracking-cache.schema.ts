@@ -6,9 +6,8 @@ import type { NormalizedTracking, UnavailableReason } from "./tracking.types";
  * Last known state of one provider + tracking number — a cache, shared by every order that carries the number and by
  * every reader (staff and customer). Only the NORMALIZED result is stored: the provider's raw body never is.
  *
- * `fetchedAt` is the last ATTEMPT (it drives freshness, so a failing provider is not hammered); `lastGood` is the last
- * successful result, kept so a later failure can still be served, marked stale. `expiresAt` is a TTL anchor ~30 days
- * after last use, so numbers nobody looks at any more disappear.
+ * `fetchedAt` and `lastOutcome` describe the last completed attempt. `lastGood` holds the last successful result
+ * and its own timestamp. Only rows without a successful result receive a TTL anchor.
  */
 @MongoSchema({ timestamps: false })
 export class ShipmentTrackingCacheSchema {
@@ -41,8 +40,17 @@ export class ShipmentTrackingCacheSchema {
   @MongoField({ type: Date, required: false })
   lastManualRefreshAt?: Date;
 
-  @MongoField({ type: Date, required: true, expires: 0 })
-  expiresAt!: Date;
+  @MongoField({ type: Date, required: false })
+  deliveredAt?: Date;
+
+  @MongoField({ type: String, required: false })
+  refreshToken?: string;
+
+  @MongoField({ type: Date, required: false })
+  refreshLeaseUntil?: Date;
+
+  @MongoField({ type: Date, required: false, expires: 0 })
+  expiresAt?: Date;
 }
 
 export const ShipmentTrackingCacheModel = createMongoModel("ShipmentTrackingCache", ShipmentTrackingCacheSchema);

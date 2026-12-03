@@ -160,6 +160,9 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   },
   { name: "REVALIDATE_SECRET", requirement: "capability", secret: true, description: "Shared with the storefront; sent as X-Revalidate-Secret. Must equal the storefront's value.", validate: secret },
 
+  // Shipment tracking
+  { name: "ZENROWS_API_KEY", requirement: "capability", secret: true, description: "Server-only ZenRows Fetch credential for Egypt Post tracking. Cached results remain readable when unset." },
+
   // Uploads
   { name: "CLOUDINARY_CLOUD_NAME", requirement: "capability", secret: false, description: "Cloudinary cloud name. All three CLOUDINARY_* or none." },
   { name: "CLOUDINARY_API_KEY", requirement: "capability", secret: true, description: "Cloudinary API key." },
