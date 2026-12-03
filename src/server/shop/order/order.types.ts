@@ -107,6 +107,7 @@ export interface OrderDetailView {
 export type OrderTimelineView = Array<{
   type:
     | "ORDER_PLACED"
+    | "ORDER_EDITED"
     | "ORDER_CONFIRMED"
     | "ORDER_PROCESSING"
     | "ORDER_READY_FOR_PICKUP"

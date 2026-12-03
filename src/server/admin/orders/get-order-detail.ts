@@ -1,7 +1,8 @@
+import { readOrderLines } from "../../commerce/read-order-lines";
 import { ZERO } from "@kira-joo/toolkit-common";
 import { SortOrder } from "@kira-joo/toolkit-common";
 import { ServiceUnavailableError } from "@kira-joo/backend-toolkit-core";
-import { fulfilmentSettingsRepository, orderLineRepository, orderRepository, paymentProofRepository, staffUserRepository } from "../../core/repositories";
+import { fulfilmentSettingsRepository, paymentProofRepository, staffUserRepository } from "../../core/repositories";
 import { privateAssets } from "../../core/assets/asset-providers";
 import { PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS } from "../../core/assets/upload-policies";
 import { resolveLineProducts } from "./resolve-line-products";
@@ -39,12 +40,7 @@ export interface PaymentProofView {
  * own documents already snapshot.
  */
 export async function getOrderDetailAdmin(orderId: string, options: OrderDetailOptions = {}) {
-  const order = await orderRepository.findOne({ where: { _id: orderId } });
-
-  const lines = await orderLineRepository.findAll({
-    where: { orderId: order._id },
-    sort: { field: "lineNumber", order: SortOrder.ASC },
-  });
+  const { order, lines } = await readOrderLines({ _id: orderId });
 
   const lineProducts = await resolveLineProducts(lines);
 
@@ -108,7 +104,7 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     })),
     /** Present only for a caller holding `Payment.verify`; every submission, newest first, including verified and rejected ones. */
     paymentProofs: proofs ? await toProofViews(proofs, staffName) : undefined,
-    /** The customer's own checkout note. Staff never write to this field; their reasons live on the timeline. */
+    /** The current customer-facing order note. */
     notes: order.notes,
     /** Carrier + tracking number as entered by staff; `url` is the link frozen at entry. Absent until entered. */
     tracking: order.tracking

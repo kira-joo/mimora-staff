@@ -115,7 +115,8 @@ export interface ActivityEntryInput {
  * bury the trail the log exists to keep. A deliberate, named exception: every
  * other mutating route is still audited without being asked.
  */
-const UNAUDITED_PERMISSIONS: ReadonlySet<string> = new Set([CustomPermission.NOTIFICATION_READ]);
+// Order edits write their structured before/after activity inside the mutation transaction.
+const UNAUDITED_PERMISSIONS: ReadonlySet<string> = new Set([CustomPermission.NOTIFICATION_READ, CustomPermission.ORDER_EDIT]);
 
 export async function recordActivity(entry: ActivityEntryInput): Promise<void> {
   if (UNAUDITED_PERMISSIONS.has(entry.permissionKey)) return;

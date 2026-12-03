@@ -21,6 +21,7 @@ import type { TrackingProviderId } from "../fulfilment/tracking/tracking-provide
  */
 export type OrderTimelineEventType =
   | "ORDER_PLACED"
+  | "ORDER_EDITED"
   | "ORDER_CONFIRMED"
   | "ORDER_PROCESSING"
   | "ORDER_READY_FOR_PICKUP"

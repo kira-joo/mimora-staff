@@ -10,6 +10,7 @@ const CUSTOMER_VISIBLE: Record<OrderTimelineEventType, boolean> = {
   // Status progress — the order's visible journey.
   ORDER_PLACED: true,
   ORDER_CONFIRMED: true,
+  ORDER_EDITED: true,
   ORDER_PROCESSING: true,
   ORDER_READY_FOR_PICKUP: true,
   ORDER_SHIPPED: true,

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import mongoose from "mongoose";
 import { NextRequest } from "next/server";
@@ -19,6 +19,11 @@ import { OrderSequenceModel } from "src/server/commerce/order-sequence.schema";
 import { RateLimitModel } from "src/server/core/rate-limit/rate-limit.schema";
 import { deriveOrderAccessToken } from "src/server/shop/order/order-access-token";
 import { PageModel } from "src/server/content/page.schema";
+import { AppPermission } from "src/common/authorization/authorization-registry";
+import { StockMovementModel } from "src/server/catalog/stock-movement.schema";
+import { PromotionModel } from "src/server/commerce/promotion.schema";
+import { ActivityLogModel } from "src/server/core/activity-log.schema";
+import { removeHarnessStaff, signInWithPermissions, type RouteHandler } from "../../admin/test-support/admin-route-harness";
 import { DeliveryZoneModel } from "src/server/fulfilment/delivery-zone.schema";
 
 process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test?replicaSet=rs0&directConnection=true";
@@ -32,6 +37,11 @@ process.env.CUSTOMER_JWT_SECRET ??= "test-customer-secret-at-least-32-characters
 // actually hold, since static imports evaluate before any of this file's
 // own top-level statements run.
 process.env.STAFF_JWT_SECRET ??= "test-staff-secret-at-least-32-characters-long";
+
+vi.mock("next/headers", async () => {
+  const { harnessCookieJar } = await import("../../admin/test-support/admin-route-harness");
+  return { cookies: async () => ({ set: () => undefined, get: (name: string) => harnessCookieJar.has(name) ? { value: harnessCookieJar.get(name)! } : undefined }) };
+});
 
 const { GET, POST } = await import("./route");
 
@@ -308,7 +318,7 @@ describe("POST /api/shop/orders - guest placement", () => {
   const CONTACT = { name: "  Sara  ", phone: " +201001112223 ", email: "sara@example.com" };
 
   beforeEach(async () => {
-    await Promise.all([CustomerModel, CartModel, CartLineModel, OrderModel, OrderLineModel, VariantModel, ProductModel, PickupLocationModel, FulfilmentSettingsModel, PaymentSettingsModel, OrderSequenceModel, PageModel, RateLimitModel].map((model) => (model as unknown as DeleteManyModel).deleteMany({})));
+    await Promise.all([CustomerModel, CartModel, CartLineModel, OrderModel, OrderLineModel, VariantModel, ProductModel, PickupLocationModel, FulfilmentSettingsModel, PaymentSettingsModel, OrderSequenceModel, PageModel, RateLimitModel, PromotionModel, ActivityLogModel, StockMovementModel].map((model) => (model as unknown as DeleteManyModel).deleteMany({})));
     await PageModel.create({ slug: "terms", title: { en: "Terms", ar: "الشروط" }, content: { en: "Terms.", ar: "الشروط." }, published: true, version: 1 });
   });
 
@@ -336,6 +346,69 @@ describe("POST /api/shop/orders - guest placement", () => {
       { params: Promise.resolve({}) }
     );
 
+  it("reprices a registered COD order, validates stock, and releases only removed quantities", async () => {
+    const { cart, variant } = await seedGuestCart({ tax: { mode: "ADDED", rate: 10 } });
+    const customer = await createCustomer();
+    const cookie = await customerCookieHeader(String(customer._id));
+    await CartModel.updateOne({ _id: cart._id }, {
+      $set: { customerId: customer._id, appliedPromotionCode: "EDIT10", fulfilmentDraft: {
+        mode: "DELIVERY", address: { recipientName: "Test Customer", phone: "+201001112223", addressLine1: "9 Test St", city: "Cairo", governorate: "Cairo" },
+      } }, $unset: { cartToken: "" },
+    });
+    await PromotionModel.create({ code: "EDIT10", name: { en: "Ten", ar: "عشرة" }, description: { en: "Ten", ar: "عشرة" }, type: "PERCENT", value: new Decimal(10), active: true, conditions: {}, limits: {} });
+    const placed = await place({}, cookie);
+    expect(placed.status).toBe(201);
+    const original = await placed.json();
+    const staff = await signInWithPermissions([AppPermission.ORDER.READ_ONE, "Order.edit"]);
+    const { GET: setup, POST: preview, PUT: save } = await import("../../admin/orders/[id]/edit/route");
+    const params = { id: original.orderId };
+    const path = `/api/admin/orders/${original.orderId}/edit`;
+    const init = async () => (await staff.call(setup as RouteHandler, path, { params })).json();
+    const post = (method: "POST" | "PUT", body: Record<string, unknown>) => staff.call((method === "POST" ? preview : save) as RouteHandler, path, { method, body, params });
+    const extra = await createProductAndVariant("ADD-TO-COD", "35.00", 2);
+    const editable = await init();
+    const body = { revision: editable.revision, lines: [{ variantId: String(variant._id), quantity: 2 }, { variantId: String(extra._id), quantity: 1 }] };
+    await VariantModel.updateOne({ _id: variant._id }, { $set: { price: new Decimal(110) } });
+    await FulfilmentSettingsModel.updateOne({}, { $set: { flatShippingFee: new Decimal(12) } });
+    expect((await post("POST", { ...body, lines: [...body.lines.slice(0, 1), { variantId: String(extra._id), quantity: 3 }] })).status).toBe(409);
+    expect((await post("POST", { revision: editable.revision, address: [editable.address] })).status).toBe(400);
+    const quote = await (await post("POST", body)).json();
+    expect(quote).toMatchObject({ subtotal: "255.00", discount: "25.50", shippingFee: "12.00", tax: "24.15", total: "265.65" });
+    const payment = (await OrderModel.findById(original.orderId).lean())?.payment;
+    const options = { ...body, quoteDigest: quote.digest };
+    const results = await Promise.all([post("PUT", options), post("PUT", options)]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect((await OrderModel.findById(original.orderId).lean())?.payment).toEqual(payment);
+    const second = { revision: (await init()).revision, lines: [{ variantId: String(variant._id), quantity: 1 }] };
+    const reduced = await (await post("POST", second)).json();
+    expect((await post("PUT", { ...second, quoteDigest: reduced.digest })).status).toBe(200);
+    expect((await VariantModel.findById(variant._id))?.stock).toBe(9);
+    expect((await VariantModel.findById(extra._id))?.stock).toBe(2);
+    expect(await StockMovementModel.countDocuments({ orderId: original.orderId, reason: "RETURN", delta: 1 })).toBe(2);
+    const { GET: getShop } = await import("./[orderNumber]/route");
+    const response = await getShop(new NextRequest(`http://localhost/api/shop/orders/${original.orderNumber}`, { headers: cookie }), { params: Promise.resolve({ orderNumber: original.orderNumber }) });
+    expect(await response.json()).toMatchObject({ lines: [expect.objectContaining({ sku: "SKU-G1", quantity: 1 })], total: "122.1" });
+    await PromotionModel.deleteOne({ code: "EDIT10" });
+    await removeHarnessStaff();
+  });
+
+  it("locks online-paid, refunded and non-editable fulfillment states", async () => {
+    await seedGuestCart();
+    const { orderId } = await (await place({ guestContact: CONTACT })).json();
+    const staff = await signInWithPermissions([AppPermission.ORDER.READ_ONE, "Order.edit"]);
+    const { GET: setup } = await import("../../admin/orders/[id]/edit/route");
+    for (const [status, method, paymentStatus] of [
+      ["PLACED", "CARD", "VERIFIED"], ["PLACED", "COD", "REFUNDED"],
+      ["CANCELLED", "COD", "NOT_REQUIRED"], ["READY_FOR_PICKUP", "COD", "NOT_REQUIRED"],
+      ["SHIPPED", "COD", "NOT_REQUIRED"], ["DELIVERED", "COD", "NOT_REQUIRED"],
+    ]) {
+      await OrderModel.updateOne({ _id: orderId }, { $set: { status, "payment.method": method, "payment.status": paymentStatus } });
+      expect((await staff.call(setup as RouteHandler, `/api/admin/orders/${orderId}/edit`, { params: { id: orderId } })).status).toBe(409);
+    }
+    expect(await ActivityLogModel.countDocuments({ entityId: orderId, action: "edit" })).toBe(0);
+    await removeHarnessStaff();
+  });
+
   it("places a guest order: persists trimmed contact, no customerId, returns the access token, clears the cart", async () => {
     const { cart } = await seedGuestCart();
 
@@ -350,6 +423,68 @@ describe("POST /api/shop/orders - guest placement", () => {
     expect(order?.customerId).toBeUndefined();
     expect(order).toMatchObject({ guestName: "Sara", guestPhone: "+201001112223", guestEmail: "sara@example.com", checkoutLocale: "ar" });
     expect(await CartLineModel.countDocuments({ cartId: cart._id })).toBe(0);
+  });
+
+  it("adds a regular Gift Box to a guest COD order and preserves access, stock and exact audit history", async () => {
+    await seedGuestCart();
+    const giftBox = await createProductAndVariant("REGULAR-GIFT-BOX", "45.00", 3);
+    await ProductModel.updateOne({ _id: giftBox.productId }, { $set: {
+      name: { en: "Regular Gift Box", ar: "بوكس هدايا عادي" },
+      optionAxes: [{ key: "size", name: { en: "Size", ar: "المقاس" }, values: [{ key: "regular", label: { en: "Regular", ar: "عادي" } }] }],
+    } });
+    await VariantModel.updateOne({ _id: giftBox._id }, { $set: { optionValues: [{ key: "size", value: "regular" }] } });
+    const placed = await place({ guestContact: CONTACT }, { "accept-language": "ar" });
+    expect(placed.status).toBe(201);
+    const original = await placed.json();
+    const { GET: getEdit, POST: preview, PUT: save } = await import("../../admin/orders/[id]/edit/route");
+    const path = `/api/admin/orders/${original.orderId}/edit`;
+    const params = { id: original.orderId };
+    const denied = await signInWithPermissions([AppPermission.ORDER.READ_ONE]);
+    expect((await denied.call(getEdit as RouteHandler, path, { params })).status).toBe(403);
+
+    const staff = await signInWithPermissions([AppPermission.ORDER.READ_ONE, "Order.edit"]);
+    const { GET: catalog } = await import("../../admin/orders/edit-catalog/route");
+    const matches = await staff.call(catalog as RouteHandler, "/api/admin/orders/edit-catalog?search=" + encodeURIComponent("بوكس هدايا"));
+    expect(await matches.json()).toMatchObject({ data: [expect.objectContaining({ _id: String(giftBox.productId) })] });
+    const variants = await staff.call(catalog as RouteHandler, `/api/admin/orders/edit-catalog?productId=${giftBox.productId}`);
+    expect(await variants.json()).toMatchObject({ variants: [{ id: String(giftBox._id), price: "45.00", stock: 3, options: [{ ar: "عادي", en: "Regular" }] }] });
+    const bootstrap = await staff.call(getEdit as RouteHandler, path, { params });
+    expect(bootstrap.status).toBe(200);
+    const editable = await bootstrap.json();
+    const body = { revision: editable.revision, lines: [...editable.lines.map((line: { variantId: string; quantity: number }) => ({ variantId: line.variantId, quantity: line.quantity })), { variantId: giftBox._id.toString(), quantity: 1 }], notes: "Pack together" };
+    const quoted = await staff.call(preview as RouteHandler, path, { method: "POST", params, body });
+    expect(quoted.status).toBe(200);
+    const quote = await quoted.json();
+    expect(Number(quote.total)).toBe(145);
+    expect(Number(quote.totalChange)).toBe(45);
+    expect((await VariantModel.findById(giftBox._id))?.stock).toBe(3);
+
+    const payload = { ...body, quoteDigest: quote.digest };
+    const headers = { "Idempotency-Key": "guest-gift-box-edit" };
+    const results = await Promise.all([
+      staff.call(save as RouteHandler, path, { method: "PUT", params, body: payload, headers }),
+      staff.call(save as RouteHandler, path, { method: "PUT", params, body: payload, headers }),
+    ]);
+    expect(results.some((response) => response.status === 200)).toBe(true);
+    expect((await staff.call(save as RouteHandler, path, { method: "PUT", params, body: payload, headers })).status).toBe(200);
+    expect((await staff.call(save as RouteHandler, path, { method: "PUT", params, body: payload })).status).toBe(409);
+    expect((await VariantModel.findById(giftBox._id))?.stock).toBe(2);
+    expect(await StockMovementModel.countDocuments({ orderId: original.orderId, variantId: giftBox._id, delta: -1, reason: "SALE" })).toBe(1);
+    const audit = await ActivityLogModel.findOne({ entityId: original.orderId, action: "edit" }).lean();
+    expect(audit?.changes).toMatchObject({ before: { total: "100.00" }, after: { total: "145.00" }, notesChanged: true });
+
+    expect(JSON.stringify(audit?.changes)).not.toContain("Pack together");
+
+    const { GET: getShop } = await import("./[orderNumber]/route");
+    const customerResponse = await getShop(new NextRequest(`http://localhost/api/shop/orders/${original.orderNumber}`, { headers: { "x-order-access-token": original.accessToken } }), { params: Promise.resolve({ orderNumber: original.orderNumber }) });
+    const customerOrder = await customerResponse.json();
+    expect(customerResponse.status).toBe(200);
+    expect(Number(customerOrder.total)).toBe(145);
+    expect(customerOrder.paymentStatus).toBe("NOT_REQUIRED");
+    expect(customerOrder.status).toBe("PLACED");
+    expect(customerOrder.lines).toContainEqual(expect.objectContaining({ sku: "REGULAR-GIFT-BOX", productName: "بوكس هدايا عادي", variantDescription: "عادي", quantity: 1 }));
+    expect(customerOrder.timeline.find((event: { type: string }) => event.type === "ORDER_EDITED")).toEqual({ type: "ORDER_EDITED", at: expect.any(String) });
+    await removeHarnessStaff();
   });
 
   it("snapshots the payment destination and instructions onto the order at placement", async () => {
