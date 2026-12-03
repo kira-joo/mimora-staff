@@ -1,4 +1,5 @@
 import type { LocalizedString, Money } from "@kira-joo/toolkit-common";
+import type { OrderSchema } from "../../commerce/order.schema";
 import type { OrderStatus } from "../../engines/order-state/order-state.types";
 
 /**
@@ -69,7 +70,7 @@ export interface OrderDetailView {
   discount: Money;
   tax: Money;
   /** Gift box & wrapping, when chosen: its snapshotted fee (already in `total`). */
-  giftWrap?: { fee: Money };
+  giftWrap?: Pick<NonNullable<OrderSchema["giftWrap"]>, "fee" | "quantity" | "unitFee">;
   total: Money;
   fulfilment: {
     mode: "DELIVERY" | "PICKUP";

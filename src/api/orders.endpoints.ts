@@ -114,7 +114,7 @@ export interface OrderDetail {
   discount: string;
   tax: string;
   /** Gift box & wrapping, when the customer chose it: its fee (already in `total`). */
-  giftWrap?: { fee: string };
+  giftWrap?: { fee: string; quantity?: number; unitFee?: string };
   total: string;
   /** Every refund recorded on the order so far: the payment refund plus refunded returns. */
   refundedTotal: string;
@@ -249,6 +249,7 @@ export interface InvoiceDocument {
   shipping: string;
   /** Gift box & wrapping, when the order included it. */
   giftWrap?: string;
+  giftWrapBreakdown?: { quantity: number; unitFee: string };
   tax: { mode: "INCLUDED" | "ADDED"; rate: number; amount: string };
   total: string;
   payment: { method: string; status: PaymentStatus };

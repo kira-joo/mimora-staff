@@ -103,7 +103,11 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
               <dd className="st-figure text-end text-[var(--st-ink)]">{format.money(order.fulfilment.fee)}</dd>
               {order.giftWrap ? (
                 <>
-                  <dt className="font-semibold text-[var(--st-ink)]">Gift box &amp; wrapping</dt>
+                  <dt className="font-semibold text-[var(--st-ink)]">Gift box &amp; wrapping
+                    {order.giftWrap.quantity !== undefined && order.giftWrap.unitFee !== undefined
+                      ? <> (<bdi>{order.giftWrap.quantity} × {format.money(order.giftWrap.unitFee)}</bdi>)</>
+                      : null}
+                  </dt>
                   <dd className="st-figure text-end font-semibold text-[var(--st-ink)]">{format.money(order.giftWrap.fee)}</dd>
                 </>
               ) : null}

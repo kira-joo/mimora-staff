@@ -62,7 +62,7 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
     subtotal: order.subtotal,
     discount: order.discount,
     tax: order.tax,
-    ...(order.giftWrap ? { giftWrap: { fee: order.giftWrap.fee } } : {}),
+    ...(order.giftWrap ? { giftWrap: { fee: order.giftWrap.fee, quantity: order.giftWrap.quantity, unitFee: order.giftWrap.unitFee } } : {}),
     total: order.total,
     fulfilment: {
       mode: order.fulfilment.mode,

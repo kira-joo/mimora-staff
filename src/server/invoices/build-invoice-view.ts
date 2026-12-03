@@ -48,6 +48,7 @@ export interface InvoiceView {
   shipping: Money;
   /** Gift box & wrapping, when the order included it (its snapshotted fee). */
   giftWrap?: Money;
+  giftWrapBreakdown?: { quantity: number; unitFee: Money };
   /** `ADDED`: `amount` is on top of the subtotal. `INCLUDED`: `amount` is already inside the total. */
   tax: { mode: "INCLUDED" | "ADDED"; rate: number; amount: Money };
   total: Money;
@@ -147,6 +148,9 @@ export function buildInvoiceView(source: InvoiceSource): InvoiceView | undefined
     ...(lineWithCode?.promotionCode ? { promotionCode: lineWithCode.promotionCode } : {}),
     shipping: order.fulfilment.fee ?? ZERO,
     ...(order.giftWrap ? { giftWrap: order.giftWrap.fee } : {}),
+    ...(order.giftWrap?.quantity !== undefined && order.giftWrap.unitFee !== undefined
+      ? { giftWrapBreakdown: { quantity: order.giftWrap.quantity, unitFee: order.giftWrap.unitFee } }
+      : {}),
     tax: { mode: order.invoiceSnapshot.tax.mode, rate: order.invoiceSnapshot.tax.rate, amount: order.tax ?? ZERO },
     total: order.total,
     payment: { method: order.payment.method, status: order.payment.status },

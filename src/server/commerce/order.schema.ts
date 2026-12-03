@@ -251,8 +251,15 @@ export class OrderSchema {
    * Settings never alters this order). Absent when not chosen. Already included in `total`; staff see it on the order
    * and the packing slip, the customer on their order and invoice.
    */
-  @MongoField({ type: new mongoose.Schema({ fee: moneyDoubleField({ required: true }) }, { _id: false }), required: false })
-  giftWrap?: { fee: Money };
+  @MongoField({
+    type: new mongoose.Schema({
+      fee: moneyDoubleField({ required: true }),
+      quantity: { type: Number, min: 1, validate: Number.isSafeInteger, required: false },
+      unitFee: moneyDoubleField(),
+    }, { _id: false }),
+    required: false,
+  })
+  giftWrap?: { fee: Money; quantity?: number; unitFee?: Money };
 
   @MongoField(moneyDoubleField({ required: true }))
   total!: Money;

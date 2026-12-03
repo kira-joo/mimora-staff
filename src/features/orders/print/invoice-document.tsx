@@ -188,7 +188,12 @@ export function InvoiceBody({ invoice }: { invoice: InvoiceDocument }) {
         </dd>
         {invoice.giftWrap ? (
           <>
-            <dt>Gift box &amp; wrapping</dt>
+            <dt>
+              Gift box &amp; wrapping
+              {invoice.giftWrapBreakdown
+                ? <> (<bdi>{invoice.giftWrapBreakdown.quantity} × {format.money(invoice.giftWrapBreakdown.unitFee)}</bdi>)</>
+                : null}
+            </dt>
             <dd className="num" style={{ margin: 0 }}>
               {format.money(invoice.giftWrap)}
             </dd>

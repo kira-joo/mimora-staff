@@ -65,6 +65,16 @@ describe("buildInvoiceView", () => {
     expect(view.seller).toBeUndefined();
   });
 
+  it("includes the gift box quantity and unit fee while keeping the existing fee contract", () => {
+    const view = buildInvoiceView(source({ giftWrap: { fee: toMoney("100"), quantity: 2, unitFee: toMoney("50") } }))!;
+    expect(view.giftWrap?.toFixed(2)).toBe("100.00");
+    expect(view.giftWrapBreakdown?.quantity).toBe(2);
+    expect(view.giftWrapBreakdown?.unitFee.toFixed(2)).toBe("50.00");
+    const legacy = buildInvoiceView(source({ giftWrap: { fee: toMoney("50") } }))!;
+    expect(legacy.giftWrap?.toFixed(2)).toBe("50.00");
+    expect(legacy.giftWrapBreakdown).toBeUndefined();
+  });
+
   it("shows the payment method and status", () => {
     expect(buildInvoiceView(source({ payment: { method: "WALLET_TRANSFER", status: "VERIFIED" } }))!.payment).toEqual({ method: "WALLET_TRANSFER", status: "VERIFIED" });
   });
