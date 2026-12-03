@@ -339,7 +339,7 @@ describe("POST /api/shop/orders - guest placement", () => {
   it("places a guest order: persists trimmed contact, no customerId, returns the access token, clears the cart", async () => {
     const { cart } = await seedGuestCart();
 
-    const response = await place({ guestContact: CONTACT });
+    const response = await place({ guestContact: CONTACT }, { "accept-language": "ar-EG" });
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -348,7 +348,7 @@ describe("POST /api/shop/orders - guest placement", () => {
 
     const order = await OrderModel.findOne({ orderNumber: body.orderNumber }).lean();
     expect(order?.customerId).toBeUndefined();
-    expect(order).toMatchObject({ guestName: "Sara", guestPhone: "+201001112223", guestEmail: "sara@example.com" });
+    expect(order).toMatchObject({ guestName: "Sara", guestPhone: "+201001112223", guestEmail: "sara@example.com", checkoutLocale: "ar" });
     expect(await CartLineModel.countDocuments({ cartId: cart._id })).toBe(0);
   });
 

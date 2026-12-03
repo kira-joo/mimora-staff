@@ -3,6 +3,7 @@ import { Decimal } from "decimal.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectToDatabase } from "src/server/core/db/connect";
 import { OrderLineModel, OrderModel } from "src/server/commerce/order.schema";
+import { deriveOrderAccessToken } from "src/server/shop/order/order-access-token";
 import { CustomerModel } from "src/server/identity/customer.schema";
 import { FulfilmentSettingsModel } from "src/server/fulfilment/fulfilment-settings.schema";
 import { AppPermission, CustomPermission } from "src/common/authorization/authorization-registry";
@@ -20,6 +21,8 @@ vi.mock("next/headers", async () => {
 process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test?replicaSet=rs0&directConnection=true";
 process.env.MONGODB_DB ??= "store-platform-staff-test";
 process.env.STAFF_JWT_SECRET ??= "test-staff-secret-at-least-32-characters-long";
+
+process.env.CUSTOMER_JWT_SECRET ??= "test-customer-secret-at-least-32-characters-long";
 
 const putStatus = (await import("./[id]/status/route")).PUT as RouteHandler;
 const putTracking = (await import("./[id]/tracking/route")).PUT as RouteHandler;
@@ -344,5 +347,43 @@ describe("invoice, packing slip and picking list", () => {
     const readerOne = await signInWithPermissions([AppPermission.ORDER.READ_ONE]);
     const doc = await seed();
     expect((await readerOne.call(getPicking, `/api/admin/orders/picking-list?ids=${doc._id}`)).status).toBe(403);
+  });
+});
+
+describe("copying a private guest order link", () => {
+  async function link(caller: AdminCaller, orderId: string) {
+    vi.stubEnv("STOREFRONT_URL", "https://shop.example.test/");
+    try {
+      const { GET } = await import("./[id]/guest-order-link/route");
+      return await caller.call(GET as RouteHandler, `/api/admin/orders/${orderId}/guest-order-link`, { params: { id: orderId } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it.each(["ar", "en", undefined])("returns a private, stable link for checkout locale %s", async (checkoutLocale) => {
+    const order = await seed({ checkoutLocale });
+    const reader = await signInWithPermissions([AppPermission.ORDER.READ_ONE]);
+    const response = await link(reader, order._id.toString());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const result = await response.json();
+    const url = new URL(result.url);
+    expect(url.origin).toBe("https://shop.example.test");
+    expect(url.pathname).toBe(`/${checkoutLocale ?? "ar"}/orders/${order.orderNumber}`);
+    expect(url.search).toBe("");
+    expect(new URLSearchParams(url.hash.slice(1)).get("t")).toBe(deriveOrderAccessToken(order._id.toString()));
+    expect(await (await link(reader, order._id.toString())).json()).toEqual(result);
+    const detail = await reader.call(getDetail, `/api/admin/orders/${order._id}`, { params: { id: order._id.toString() } });
+    expect(await detail.text()).not.toContain(deriveOrderAccessToken(order._id.toString()));
+  });
+
+  it("rejects customer orders and staff without order-read permission", async () => {
+    const customerOrder = await seed({ customerId: new mongoose.Types.ObjectId() });
+    const guestOrder = await seed();
+    const reader = await signInWithPermissions([AppPermission.ORDER.READ_ONE]);
+    expect((await link(reader, customerOrder._id.toString())).status).toBe(404);
+    const restricted = await signInWithPermissions([CustomPermission.PAYMENT_VERIFY]);
+    expect((await link(restricted, guestOrder._id.toString())).status).toBe(403);
   });
 });

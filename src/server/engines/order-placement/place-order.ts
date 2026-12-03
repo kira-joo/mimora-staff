@@ -287,6 +287,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
       guestPhone: input.guestContact?.phone,
       guestEmail: input.guestContact?.email,
       guestName: input.guestContact?.name,
+      checkoutLocale: input.guestContact ? input.locale : undefined,
       idempotencyKey: input.idempotencyKey,
       ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
       invoiceNumber,
