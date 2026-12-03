@@ -1,7 +1,8 @@
 import { NotFoundError } from "@kira-joo/backend-toolkit-core";
-import { SortOrder } from "@kira-joo/toolkit-common";
+import { withTransaction } from "@kira-joo/backend-toolkit-mongoose";
+import { orderSnapshotOptions, readOrderLines } from "../commerce/read-order-lines";
 import type { OrderSchema } from "../commerce/order.schema";
-import { customerRepository, orderLineRepository, orderRepository, returnRepository } from "../core/repositories";
+import { customerRepository, orderRepository, returnRepository } from "../core/repositories";
 import { buildInvoiceView, type InvoiceView } from "./build-invoice-view";
 
 /**
@@ -13,11 +14,18 @@ import { buildInvoiceView, type InvoiceView } from "./build-invoice-view";
  * order that has none.
  */
 export async function getInvoiceForOrder(order: OrderSchema): Promise<InvoiceView> {
-  const [lines, returns] = await Promise.all([
-    orderLineRepository.findAll({ where: { orderId: order._id }, sort: { field: "lineNumber", order: SortOrder.ASC } }),
-    // Only a refunded return has money to show; a requested, approved or rejected one has refunded nothing.
-    returnRepository.findAll({ where: { orderId: order._id, status: "REFUNDED" } }),
-  ]);
+  const snapshot = await withTransaction(async (tx) => {
+    const current = await readOrderLines({ _id: order._id });
+    // Only a refunded return has money to show.
+    const returns = await returnRepository.findAll({ where: { orderId: order._id, status: "REFUNDED" } });
+    return tx.complete({ ...current, returns });
+  }, orderSnapshotOptions);
+  return buildSnapshotInvoice(snapshot);
+}
+
+async function buildSnapshotInvoice({ order, lines, returns }: Awaited<ReturnType<typeof readOrderLines>> & {
+  returns: Awaited<ReturnType<typeof returnRepository.findAll>>;
+}): Promise<InvoiceView> {
 
   // A signed-in customer's pickup order has no guest contact and no delivery recipient: the account is the only name there is.
   const needsAccount = Boolean(order.customerId && !order.guestName && !order.fulfilment.addressSnapshot);

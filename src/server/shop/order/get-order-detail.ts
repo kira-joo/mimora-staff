@@ -1,6 +1,5 @@
-import { NotFoundError } from "@kira-joo/backend-toolkit-core";
-import { SortOrder } from "@kira-joo/toolkit-common";
-import { fulfilmentSettingsRepository, orderLineRepository, orderRepository, variantRepository } from "../../core/repositories";
+import { readOrderLines } from "../../commerce/read-order-lines";
+import { fulfilmentSettingsRepository, variantRepository } from "../../core/repositories";
 import { canCustomerCancel } from "../../engines/order-state/order-state-machine";
 import { orderOwnerFilter, type OrderOwner } from "./order-access";
 import { buildPaymentView } from "./payment-view";
@@ -25,16 +24,7 @@ export type GetOrderDetailInput = OrderOwner & {
 export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderDetailView> {
   const { orderNumber, now } = input;
 
-  const order = await orderRepository.findOne({ where: orderOwnerFilter(input, orderNumber), skipThrowError: true });
-
-  if (!order) {
-    throw new NotFoundError("Order not found.");
-  }
-
-  const lines = await orderLineRepository.findAll({
-    where: { orderId: order._id },
-    sort: { field: "lineNumber", order: SortOrder.ASC },
-  });
+  const { order, lines } = await readOrderLines(orderOwnerFilter(input, orderNumber));
 
   // Lines placed before productId was snapshotted: resolve it from their variant (one query, only when needed).
   const unresolved = lines.filter((line) => !line.productId).map((line) => line.variantId.toString());

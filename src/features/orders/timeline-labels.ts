@@ -7,6 +7,7 @@ import type { OrderTimelineEventType } from "src/server/commerce/order.schema";
  */
 export const TIMELINE_LABEL: Record<OrderTimelineEventType, string> = {
   ORDER_PLACED: "Order placed",
+  ORDER_EDITED: "Order updated",
   ORDER_CONFIRMED: "Confirmed",
   ORDER_PROCESSING: "Processing started",
   ORDER_READY_FOR_PICKUP: "Ready for pickup",

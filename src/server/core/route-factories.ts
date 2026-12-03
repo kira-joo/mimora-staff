@@ -115,6 +115,9 @@ function auditingOptions<
   } as TOptions;
 }
 
+/** A POST carrying a private draft that only calculates a preview. */
+export const createReadOnlyPostRoute: typeof createPostRouteBase = (options) => createPostRouteBase(assertNotToolkitIdempotent(options));
+
 export const createGetRoute: typeof createGetRouteBase = createGetRouteBase;
 
 export const createPostRoute: typeof createPostRouteBase = (options) =>

@@ -8,6 +8,7 @@ import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
 import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/status-signal";
 import { ORDER_STATUS, TONE_VAR, paymentMethodLabel } from "src/features/status/status-vocabulary";
+import { EditOrderAction } from "./edit-order-dialog";
 import { OrderActions } from "./order-actions";
 import { CopyGuestOrderLink } from "./copy-guest-order-link";
 import { OrderDocuments } from "./order-documents";
@@ -40,7 +41,7 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
       title={<span className="st-figure text-[20px] font-semibold">{order.orderNumber}</span>}
       description={`Placed ${format.dateTime(order.placedAt)} · ${order.fulfilment.mode === "DELIVERY" ? "Delivery" : "Pickup"}`}
       backRoute={{ path: AppRoute.ORDERS, label: "Orders" }}
-      actions={<OrderActions order={order} onChanged={onChanged} />}
+      actions={<div className="flex flex-wrap gap-2"><EditOrderAction order={order} onChanged={onChanged} /><OrderActions order={order} onChanged={onChanged} /></div>}
     >
       <div className="mb-5">
         <OrderDocuments order={order} />

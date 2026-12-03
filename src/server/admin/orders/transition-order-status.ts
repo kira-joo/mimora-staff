@@ -7,6 +7,7 @@ import { appendOrderTimelineEntry } from "../../commerce/order-timeline";
 import { assertTransition, releasesStock, timelineEventForStatus } from "../../engines/order-state/order-state-machine";
 import type { OrderStatus } from "../../engines/order-state/order-state.types";
 import { releaseOrderStock } from "../../commerce/release-order-stock";
+import type { WithTimestamps } from "../../core/with-timestamps";
 import { confirmationPromise } from "./confirmation-promise";
 
 export interface TransitionOrderStatusInput {
@@ -63,7 +64,8 @@ export async function transitionOrderStatus(input: TransitionOrderStatusInput) {
     assertTransition({ from: order.status, to, mode: order.fulfilment.mode, paymentStatus: order.payment.status, reason });
 
     await orderRepository.updateAtomic(
-      { _id: order._id, status: order.status, "payment.status": order.payment.status },
+      { _id: order._id, status: order.status, "payment.status": order.payment.status,
+        updatedAt: (order as WithTimestamps<typeof order>).updatedAt ?? { $exists: false } },
       {
         $set: {
           status: to,

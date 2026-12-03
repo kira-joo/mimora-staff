@@ -1,3 +1,5 @@
+import { withTransaction } from "@kira-joo/backend-toolkit-mongoose";
+import { orderSnapshotOptions, readOrderLines } from "../../commerce/read-order-lines";
 import { NotFoundError } from "@kira-joo/backend-toolkit-core";
 import { SortOrder } from "@kira-joo/toolkit-common";
 import { orderLineRepository, orderRepository } from "../../core/repositories";
@@ -6,8 +8,7 @@ import { buildPickingList, type PickingListView } from "../../engines/fulfilment
 
 /** A printable packing slip for one order. 404 for an unknown order. */
 export async function getPackingSlip(orderId: string): Promise<PackingSlipView> {
-  const order = await orderRepository.findOne({ where: { _id: orderId } });
-  const lines = await orderLineRepository.findAll({ where: { orderId: order._id }, sort: { field: "lineNumber", order: SortOrder.ASC } });
+  const { order, lines } = await readOrderLines({ _id: orderId });
   return buildPackingSlip({ order, lines });
 }
 
@@ -17,10 +18,12 @@ export async function getPackingSlip(orderId: string): Promise<PackingSlipView> 
  * the ids is an order at all.
  */
 export async function getPickingList(orderIds: readonly string[]): Promise<PickingListView & { missing: string[] }> {
-  const orders = await orderRepository.findAll({ where: { _id: { $in: [...orderIds] } } });
-  if (orders.length === 0) throw new NotFoundError("None of the selected orders exist.");
-
-  const lines = await orderLineRepository.findAll({ where: { orderId: { $in: orders.map((order) => order._id) } }, sort: { field: "lineNumber", order: SortOrder.ASC } });
+  const { orders, lines } = await withTransaction(async (tx) => {
+    const orders = await orderRepository.findAll({ where: { _id: { $in: [...orderIds] } } });
+    if (orders.length === 0) throw new NotFoundError("None of the selected orders exist.");
+    const lines = await orderLineRepository.findAll({ where: { orderId: { $in: orders.map((order) => order._id) } }, sort: { field: "lineNumber", order: SortOrder.ASC } });
+    return tx.complete({ orders, lines });
+  }, orderSnapshotOptions);
   const linesByOrder = new Map<string, typeof lines>();
   for (const line of lines) {
     const key = line.orderId.toString();
