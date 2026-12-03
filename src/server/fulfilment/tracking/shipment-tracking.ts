@@ -4,7 +4,7 @@ import { createRepositoryCacheStore } from "./shipment-tracking-cache-store";
 import { createShipmentTrackingService, type ShipmentTrackingService } from "./shipment-tracking-service";
 import type { ShipmentTrackingResponse } from "./tracking.types";
 
-/** The process-wide service: real cache store, real provider registry, 8 s timeout. */
+/** The process-wide service: real cache store, real provider registry and bounded upstream timeout. */
 export const shipmentTrackingService: ShipmentTrackingService = createShipmentTrackingService({ store: createRepositoryCacheStore(), getProvider: getTrackingProvider });
 
 /**

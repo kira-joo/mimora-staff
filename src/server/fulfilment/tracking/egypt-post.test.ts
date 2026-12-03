@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { EGYPT_POST_ENDPOINT, MAX_RESPONSE_BYTES, createEgyptPostProvider } from "./egypt-post.adapter";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EGYPT_POST_ENDPOINT, MAX_RESPONSE_BYTES, createEgyptPostProvider, zenRowsRequest } from "./egypt-post.adapter";
 import { parseEgyptDateTime, parseEgyptPostBody } from "./egypt-post.parse";
+import { PROVIDER_TIMEOUT_MS } from "./shipment-tracking-service";
 import type { ProviderOutcome } from "./tracking.types";
 
 const DELIVERED = JSON.parse(readFileSync(join(__dirname, "__fixtures__/egypt-post-delivered.json"), "utf8"));
@@ -122,22 +123,37 @@ describe("parseEgyptPostBody — derived cases", () => {
 });
 
 describe("createEgyptPostProvider (no network: injected fetch)", () => {
+  beforeEach(() => vi.stubEnv("ZENROWS_API_KEY", "test-key"));
+  afterEach(() => vi.unstubAllEnvs());
   const signal = () => new AbortController().signal;
   const json = (body: unknown, init: ResponseInit = {}) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" }, ...init });
-  const run = (response: Response | (() => Promise<Response>), number = "EJ609907743EG") =>
+  const run = (response: Response | (() => Promise<Response>), number = "EJ000000000EG") =>
     createEgyptPostProvider(async () => (typeof response === "function" ? response() : response)).fetchTracking(number, { signal: signal() });
 
-  it("calls the constant endpoint with the encoded number, plain JSON accept and a neutral user agent", async () => {
+  it("uses ZenRows Adaptive Stealth and preserves upstream HTTP status", async () => {
     let seen: { url: string; init: RequestInit } | undefined;
     const provider = createEgyptPostProvider(async (url, init) => {
       seen = { url, init };
       return json(DELIVERED);
     });
-    const outcome = await provider.fetchTracking("A B/1", { signal: signal() });
+    const outcome = await provider.fetchTracking(" ej000000000eg ", { signal: signal() });
     expect(outcome.kind).toBe("found");
-    expect(seen!.url).toBe(`${EGYPT_POST_ENDPOINT}A%20B%2F1`);
-    expect(seen!.init.headers).toEqual({ Accept: "application/json", "User-Agent": "MimoraTracking/1.0" });
+    const request = new URL(seen!.url);
+    expect(request.origin + request.pathname).toBe("https://api.zenrows.com/v1/");
+    expect(Object.fromEntries(request.searchParams)).toEqual({
+      apikey: "test-key", mode: "auto", original_status: "true", url: EGYPT_POST_ENDPOINT + "EJ000000000EG",
+    });
     expect(seen!.init.redirect).toBe("manual");
+  });
+  it("rejects a response for a different barcode", async () => {
+    expect(await run(json(DELIVERED), "EJ111111111EG")).toEqual({ kind: "unavailable", reason: "malformed" });
+  });
+  it("fails safely with no key and makes no request", async () => {
+    vi.stubEnv("ZENROWS_API_KEY", "");
+    const fetch = vi.fn();
+    const result = await createEgyptPostProvider(fetch).fetchTracking("EJ609907743EG", { signal: signal() });
+    expect(result).toEqual({ kind: "unavailable", reason: "configuration" });
+    expect(fetch).not.toHaveBeenCalled();
   });
   it("parses the real response", async () => expect(found(await run(json(DELIVERED))).status).toBe("delivered"));
   it("a Cloudflare 403 HTML page is blocked", async () => expect(await run(new Response("<html><body>Sorry, you have been blocked</body></html>", { status: 403, headers: { "content-type": "text/html" } }))).toEqual({ kind: "unavailable", reason: "blocked" }));
@@ -159,5 +175,23 @@ describe("createEgyptPostProvider (no network: injected fetch)", () => {
     const provider = createEgyptPostProvider((_url, init) => new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("t", "TimeoutError")))));
     expect(await provider.fetchTracking("X1", { signal: AbortSignal.timeout(20) })).toEqual({ kind: "unavailable", reason: "timeout" });
   });
-  it("success:false is not_found", async () => expect(await run(json({ success: false, errorMessages: ["x"], data: null }))).toEqual({ kind: "not_found" }));
+  it("a recognised Egypt Post invalid barcode is not_found", async () => expect(await run(json({ success: false, errorMessages: ["رقم الشحنة غير صحيح"], data: null }))).toEqual({ kind: "not_found" }));
+  it("other carrier error envelopes are unavailable", async () => expect(await run(json({ success: false, errorMessages: ["x"], data: null }))).toEqual({ kind: "unavailable", reason: "http_error" }));
+  it("a matching barcode without an events array is malformed", async () => expect(await run(json({ success: true, data: { barcode: DELIVERED.data.barcode } }))).toEqual({ kind: "unavailable", reason: "malformed" }));
 });
+
+// Opt in explicitly to make one billable request using the configured local secret.
+it.runIf(process.env.RUN_ZENROWS_LIVE_TEST === "1")("fetches the known delivered shipment through the real server adapter", async () => {
+  const provider = createEgyptPostProvider(async (url, init) => {
+    const response = await zenRowsRequest(url, init);
+    const cost = response.headers.get("x-request-cost");
+    console.info("Live ZenRows HTTP status:", response.status, "| X-Request-Cost:", cost && /^\d+(?:\.\d+)?$/.test(cost) ? Number(cost) : "unreported");
+    return response;
+  });
+  const outcome = await provider.fetchTracking("EJ609907743EG", { signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+  if (outcome.kind !== "found") {
+    throw new Error(outcome.kind === "unavailable" ? `ZenRows lookup unavailable (${outcome.reason})` : "Carrier did not find the live test barcode");
+  }
+  expect(outcome.tracking.status).toBe("delivered");
+  expect(outcome.tracking.events.length).toBeGreaterThanOrEqual(4);
+}, PROVIDER_TIMEOUT_MS + 2_000);

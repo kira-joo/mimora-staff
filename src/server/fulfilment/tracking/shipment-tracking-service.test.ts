@@ -12,7 +12,8 @@ function harness(initial: CacheRecord | null = null) {
   let lastManual: Date | null = null;
   const store: TrackingCacheStore = {
     read: async () => record,
-    save: async (_s, next) => void (record = next),
+    claimRefresh: async () => true,
+    save: async (_s, _lease, next) => void (record = next),
     claimManualRefresh: async (_s, now, windowMs) => {
       if (lastManual && now.getTime() - lastManual.getTime() < windowMs) return false;
       lastManual = now;
@@ -39,28 +40,25 @@ describe("shipment tracking service — freshness and caching", () => {
     expect(h.fetchTracking).toHaveBeenCalledTimes(1);
   });
 
-  it("serves from cache inside the window, refetches after it (30 min active)", async () => {
+  it("serves from cache until exactly five minutes", async () => {
     const h = harness();
     h.outcomes.push({ kind: "found", tracking: tracking("in_transit") }, { kind: "found", tracking: tracking("in_transit") });
     await h.service.get(SUBJECT);
-    h.advance(FRESH_MS.active - 1000);
+    h.advance(5 * 60_000 - 1000);
     await h.service.get(SUBJECT);
     expect(h.fetchTracking).toHaveBeenCalledTimes(1);
-    h.advance(2000);
+    h.advance(1000);
     await h.service.get(SUBJECT);
     expect(h.fetchTracking).toHaveBeenCalledTimes(2);
   });
 
-  it("a delivered shipment stays fresh for 24 h", async () => {
+  it("keeps a delivered shipment indefinitely", async () => {
     const h = harness();
-    h.outcomes.push({ kind: "found", tracking: tracking("delivered") }, { kind: "found", tracking: tracking("delivered") });
+    h.outcomes.push({ kind: "found", tracking: tracking("delivered") });
     await h.service.get(SUBJECT);
-    h.advance(FRESH_MS.delivered - 1000);
-    await h.service.get(SUBJECT);
+    h.advance(365 * 24 * 60 * 60_000);
+    expect(await h.service.get(SUBJECT)).toMatchObject({ status: "delivered" });
     expect(h.fetchTracking).toHaveBeenCalledTimes(1);
-    h.advance(2000);
-    await h.service.get(SUBJECT);
-    expect(h.fetchTracking).toHaveBeenCalledTimes(2);
   });
 
   it("not found is cached for 1 h", async () => {
@@ -97,13 +95,17 @@ describe("shipment tracking service — freshness and caching", () => {
     expect(await h.service.get(SUBJECT)).toMatchObject({ availability: "ok", stale: false, status: "delivered" });
   });
 
-  it("not found after good data is authoritative: the old data is dropped", async () => {
+  it.each([
+    { kind: "not_found" },
+    { kind: "found", tracking: tracking("pending") },
+  ] satisfies ProviderOutcome[])("retains real events after an empty refresh ($kind)", async (outcome) => {
     const h = harness();
-    h.outcomes.push({ kind: "found", tracking: tracking("in_transit") }, { kind: "not_found" });
+    const original = tracking("in_transit");
+    original.events = [{ description: "scan", stage: null, step: null, date: null, time: null, occurredAt: null, country: null, city: null, location: null, isCurrent: true, isFinished: false }];
+    h.outcomes.push({ kind: "found", tracking: original }, outcome);
     await h.service.get(SUBJECT);
-    h.advance(FRESH_MS.active + 1000);
-    expect(await h.service.get(SUBJECT)).toMatchObject({ availability: "not_found", events: [] });
-    expect(h.record()?.lastGood).toBeUndefined();
+    h.advance(FRESH_MS.active);
+    expect(await h.service.get(SUBJECT)).toMatchObject({ availability: "ok", stale: true, events: original.events, fetchedAt: "2026-12-02T12:00:00.000Z" });
   });
 
   it("shares one in-flight fetch between concurrent readers", async () => {
@@ -125,11 +127,11 @@ describe("shipment tracking service — freshness and caching", () => {
     expect(await h.service.get({ provider: "nope", trackingNumber: "X" })).toMatchObject({ availability: "unavailable" });
 
     const broken = createShipmentTrackingService({
-      store: { read: async () => Promise.reject(new Error("db")), save: async () => Promise.reject(new Error("db")), claimManualRefresh: async () => true },
+      store: { claimRefresh: async () => true, read: async () => Promise.reject(new Error("db")), save: async () => Promise.reject(new Error("db")), claimManualRefresh: async () => true },
       getProvider: () => ({ id: "egypt-post", label: "x", fetchTracking: async () => ({ kind: "found", tracking: tracking("in_transit") }) }),
       onError: () => undefined,
     });
-    expect(await broken.get(SUBJECT)).toMatchObject({ availability: "ok", status: "in_transit" });
+    expect(await broken.get(SUBJECT)).toMatchObject({ availability: "unavailable" });
   });
 
   it("passes an abort signal to the provider", async () => {
@@ -169,6 +171,6 @@ describe("shipment tracking service — manual refresh", () => {
   });
 
   it("keys the cache by provider and number", () => {
-    expect(cacheKey(SUBJECT)).toBe("egypt-post:EJ1");
+    expect(cacheKey({ ...SUBJECT, trackingNumber: " ej1 " })).toBe("egypt-post:EJ1");
   });
 });
