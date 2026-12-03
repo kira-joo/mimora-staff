@@ -9,6 +9,7 @@ import { AppRoute } from "src/common/routes/app-route";
 import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/status-signal";
 import { ORDER_STATUS, TONE_VAR, paymentMethodLabel } from "src/features/status/status-vocabulary";
 import { OrderActions } from "./order-actions";
+import { CopyGuestOrderLink } from "./copy-guest-order-link";
 import { OrderDocuments } from "./order-documents";
 import { OrderLineItem } from "./order-line-item";
 import { TrackingPanel } from "./tracking-panel";
@@ -137,6 +138,7 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
 
         <div className="flex flex-col gap-5">
           <Panel title="Customer">
+            {!order.customerId ? <CopyGuestOrderLink key={order._id} orderId={order._id} /> : null}
             <dl className="flex flex-col gap-2">
               <Row label="Name">
                 <span dir="auto">{order.guestName ?? (order.customerId ? "Registered customer" : "—")}</span>

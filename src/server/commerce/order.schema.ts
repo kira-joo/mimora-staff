@@ -139,6 +139,9 @@ export class OrderSchema {
   @MongoField({ type: String, required: false })
   guestName?: string;
 
+  @MongoField({ type: String, enum: ["ar", "en"], required: false })
+  checkoutLocale?: "ar" | "en";
+
   /**
    * Idempotency key — scoped by route and actor before uniqueness.
    */

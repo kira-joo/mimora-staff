@@ -45,6 +45,10 @@ otherwise.
 | `STOREFRONT_URL` | yes, once any mail variable is set | The storefront's public origin, e.g. `https://shop.example` — verification, reset and newsletter-confirmation links are built on it. |
 | `BACKOFFICE_URL` | yes, once any mail variable is set | This console's public origin, e.g. `https://console.shop.example` — the staff invitation link is built on it. |
 
+## Guest order links
+
+Set `STOREFRONT_URL` on Staff to the production storefront origin. The copy action uses the original guest token and the checkout locale. Orders placed before locale capture use the store default.
+
 ## Egypt Post shipment tracking
 
 Set `ZENROWS_API_KEY` as a server-only secret in Staff. Without it, Staff and customer order pages can still display cached shipments and carrier links. Fresh carrier lookups require a configured key.
