@@ -10,7 +10,7 @@ import type { ShipmentTrackingResponse } from "src/server/fulfilment/tracking/tr
  * `COLLECTED`; one completed as `DELIVERED` before `COLLECTED` existed stays valid.
  */
 export type OrderStatus = "PLACED" | "CONFIRMED" | "PROCESSING" | "READY_FOR_PICKUP" | "SHIPPED" | "IN_TRANSIT" | "DELIVERED" | "COLLECTED" | "CANCELLED";
-export type PaymentStatus = "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+export type PaymentStatus = "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "PARTIALLY_PAID" | "VERIFIED" | "REJECTED" | "REFUNDED";
 export type FulfilmentMode = "DELIVERY" | "PICKUP";
 
 export interface OrderListItem {
@@ -70,11 +70,46 @@ export interface OrderTimelineEntry {
   reason?: string;
 }
 
+/**
+ * The deposit-policy fields of a payment (`policy === "DEPOSIT_50_V1"`). Present only on an order placed under the
+ * policy; a legacy order carries none of them, so a client branches on `payment.policy`. Money is a decimal string.
+ */
+export interface PolicyPaymentFields {
+  policy: "DEPOSIT_50_V1";
+  /** At least half the total, rounded up to a multiple of EGP 5. Recomputed when the order is edited. */
+  depositRequired: string;
+  /** The sum of the receipts staff verified. */
+  amountReceived: string;
+  /** `max(depositRequired − amountReceived, 0)`. */
+  depositOutstanding: string;
+  /** `max(total − amountReceived, 0)` — the customer is expected to transfer it before shipping; staff are never blocked on it. */
+  remainingBalance: string;
+  /** `max(amountReceived − total, 0)`. */
+  overpaid: string;
+  depositMet: boolean;
+}
+
+/** One proof row inside `OrderDetail.payment.proofs` (deposit-policy orders), oldest first. No receipt link — see `OrderPaymentProof`. */
+export interface OrderPaymentProofRow {
+  proofId: string;
+  status: "SUBMITTED" | "VERIFIED" | "REJECTED";
+  submittedAt: string;
+  /** What the customer said they transferred — a claim only. */
+  amountClaimed?: string;
+  /** What staff verified — the figure that counts toward `amountReceived`. */
+  amountVerified?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectionReason?: string;
+}
+
 /** One payment-proof submission. Only sent to a caller holding Payment.verify, and kept after it is verified or rejected. */
 export interface OrderPaymentProof {
   proofId: string;
   status: "SUBMITTED" | "VERIFIED" | "REJECTED";
   submittedAt: string;
+  amountClaimed?: string;
+  amountVerified?: string;
   reviewedAt?: string;
   reviewedByName?: string;
   rejectionReason?: string;
@@ -126,11 +161,13 @@ export interface OrderDetail {
     addressSnapshot?: { recipientName: string; phone: string; addressLine1: string; addressLine2?: string; city: string; governorate: string; postalCode?: string };
     pickupLocationSnapshot?: { name: string; address: string; phone: string };
   };
-  payment: {
+  payment: Partial<PolicyPaymentFields> & {
     method: string;
     status: PaymentStatus;
     destinationSnapshot?: { accountName?: string; number?: string; handle?: string };
     refund?: { amount?: string; at?: string; reference?: string; reason?: string };
+    /** Deposit-policy orders only: every submission, oldest first, with ids and amounts (no receipt link). */
+    proofs?: OrderPaymentProofRow[];
   };
   timeline: OrderTimelineEntry[];
   /** Absent unless the caller holds Payment.verify. Newest first. */
@@ -206,6 +243,8 @@ export interface BoardCard {
   placedAt: string;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
+  /** Present only on an order placed under the deposit policy: whether its deposit is verified (gates Confirm). */
+  depositPolicy?: { depositMet: boolean };
   mode: FulfilmentMode;
   zone?: string;
   customerName?: string;
@@ -252,7 +291,8 @@ export interface InvoiceDocument {
   giftWrapBreakdown?: { quantity: number; unitFee: string };
   tax: { mode: "INCLUDED" | "ADDED"; rate: number; amount: string };
   total: string;
-  payment: { method: string; status: PaymentStatus };
+  /** `policy`, `depositRequired`, `amountReceived` and `remainingBalance` only on a deposit-policy order. */
+  payment: { method: string; status: PaymentStatus } & Partial<Pick<PolicyPaymentFields, "policy" | "depositRequired" | "amountReceived" | "remainingBalance">>;
   refunds: { total: string; entries: Array<{ kind: "PAYMENT" | "RETURN"; amount: string; at?: string; reference?: string; returnNumber?: string }> };
 }
 

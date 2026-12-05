@@ -18,7 +18,7 @@ identity (name, contact, EGP) and one catalogue, and differ only in settings and
 | Tax | added, 0% | included, 14% (Egypt's VAT) |
 | Checkout | guest allowed | sign-in required (the server refuses a guest order) |
 | Cancel / return window | 30 min / 14 days | 10 min / 7 days |
-| Payment | COD + WALLET + INSTAPAY (proof) | BANK_TRANSFER + WALLET_TRANSFER, both need proof, no COD |
+| Payment | INSTAPAY + VODAFONE_CASH enabled (proof, deposit policy); COD and WALLET saved but disabled | INSTAPAY + VODAFONE_CASH enabled; BANK_TRANSFER and WALLET_TRANSFER saved but disabled |
 | Promotions | coded WELCOME10 + automatic free delivery | one automatic 12% off over 4,000 EGP, no code |
 | Pages | terms, privacy, returns, shipping, contact, about, care | terms, privacy, returns, delivery |
 | Home | hero, tiles, story, rail, editorial band, newest, assurance | hero, rail, tiles, assurance |
@@ -28,7 +28,7 @@ multi-axis with colour swatches, 6 sold-out variants (one product sold out entir
 gallery overrides, axis-less single-variant products, and one product (`mug-gift-set`) with no images.
 
 A third fixture, **mimora** (`--store mimora`), is not a test merchant but a SAMPLE-content store for a local owner review of the
-homepage redesign: a gift shop, EGP, COD only, one Cairo zone, 4 placeholder products (stock 10), 4 categories, 7 collections and the five
+homepage redesign: a gift shop, EGP, InstaPay + Vodafone Cash enabled with placeholder destinations (COD kept but disabled), one Cairo zone, 4 placeholder products (stock 10), 4 categories, 7 collections and the five
 home sections of the approved reference. It has no pages (the console's "Create legal page drafts" is run instead; it never publishes), no
 brands, no promotions and no operating hours. Its images are the owner's files under `mimora-client/public/brand/mimora/`, referenced as
 `brand/...` paths (see "Image references"), so the seeder stores `secureUrl: /brand/mimora/...` with the file's real extension and size.

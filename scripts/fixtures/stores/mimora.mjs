@@ -41,9 +41,22 @@ const zones = [
   // The fee is a placeholder ("a modest fee"); the owner sets the real one in Staff.
   { name: L("Cairo", "القاهرة"), areas: ["Cairo", "القاهرة"], fee: "60.00", minimumOrder: "0.00", leadDays: 2, active: true, order: 0 },
 ];
+// Payment policy: customers pay a deposit (at least half the total, rounded up to the next EGP 5) by InstaPay or Vodafone Cash;
+// staff verify the receipt before an order is confirmed. COD stays saved as a DISABLED legacy row. The destinations below are
+// obviously-fake PLACEHOLDERS — the owner enters the real InstaPay and Vodafone Cash details in Staff.
 const payments = {
   methods: [
-    { method: "COD", enabled: true, order: 0, requiresProof: false, instructions: L("Pay the courier in cash when your order arrives.", "ادفع نقدًا لمندوب التوصيل عند وصول طلبك.") },
+    { method: "COD", enabled: false, order: 0, requiresProof: false, instructions: L("Pay the courier in cash when your order arrives.", "ادفع نقدًا لمندوب التوصيل عند وصول طلبك.") },
+    { method: "INSTAPAY", enabled: true, order: 1, requiresProof: true, verificationWindowMinutes: 720,
+      destination: { accountName: "Sample account (replace in Staff)", number: "01000000001" },
+      instructions: L(
+        "Send the deposit (at least half of your total, rounded up to the next 5 EGP) by InstaPay to the number shown, then upload the receipt and the amount you sent. We confirm your order once we verify the deposit; send the rest before it ships.",
+        "حوّل العربون (نصف إجمالي طلبك على الأقل، مقرّبًا لأعلى إلى أقرب ٥ جنيهات) عبر إنستاباي إلى الرقم الموضّح، ثم ارفع الإيصال وأدخل المبلغ الذي حوّلته. نؤكد طلبك بعد التحقق من العربون، وحوّل المبلغ المتبقي قبل الشحن.") },
+    { method: "VODAFONE_CASH", enabled: true, order: 2, requiresProof: true, verificationWindowMinutes: 720,
+      destination: { accountName: "Sample account (replace in Staff)", number: "01000000000" },
+      instructions: L(
+        "Send the deposit (at least half of your total, rounded up to the next 5 EGP) by Vodafone Cash to the number shown, then upload the receipt and the amount you sent. We confirm your order once we verify the deposit; send the rest before it ships.",
+        "حوّل العربون (نصف إجمالي طلبك على الأقل، مقرّبًا لأعلى إلى أقرب ٥ جنيهات) عبر فودافون كاش إلى الرقم الموضّح، ثم ارفع الإيصال وأدخل المبلغ الذي حوّلته. نؤكد طلبك بعد التحقق من العربون، وحوّل المبلغ المتبقي قبل الشحن.") },
   ],
 };
 

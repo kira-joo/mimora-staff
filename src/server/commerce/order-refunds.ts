@@ -26,6 +26,14 @@ import { OrderModel } from "./order.schema";
  * Decimal128 as stored), and the total is written back rounded, as a Double. It
  * stays one atomic conditional write — a pipeline update — so the concurrency
  * guarantee above is unchanged.
+ *
+ * ## What is refundable
+ *
+ * An order placed under the deposit policy has only refunded what staff VERIFIED, so its cap is
+ * `payment.amountReceived` — `refundedTotal + amount <= amountReceived`, for payment refunds and return refunds alike
+ * (they share this one write). A legacy order carries no `amountReceived`, so `$ifNull` falls back to `total` and its
+ * behaviour is exactly what it was. A stamped order that has received nothing has `amountReceived` 0 (written at
+ * placement, never absent), so nothing on it is refundable.
  */
 export async function reserveOrderRefund(orderId: mongoose.Types.ObjectId, amount: Money): Promise<void> {
   if (!amount.greaterThan(0)) {
@@ -38,7 +46,7 @@ export async function reserveOrderRefund(orderId: mongoose.Types.ObjectId, amoun
   // exactly as `orderRepository.updateAtomic` would be.
   const reserved = await trackWrite(() =>
     OrderModel.findOneAndUpdate(
-      { _id: orderId, $expr: { $lte: [refundedAfter, { $toDecimal: "$total" }] } },
+      { _id: orderId, $expr: { $lte: [refundedAfter, { $toDecimal: { $ifNull: ["$payment.amountReceived", "$total"] } }] } },
       [{ $set: { refundedTotal: { $toDouble: { $round: [refundedAfter, MONEY_SCALE] } } } }],
       { updatePipeline: true, returnDocument: "after", session: resolveSession(undefined) }
     ).exec()

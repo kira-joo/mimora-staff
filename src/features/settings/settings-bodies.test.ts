@@ -3,6 +3,7 @@ import type { PaymentMethod, StoreProfile } from "src/api/settings.endpoints";
 import {
   describePaymentChanges,
   emptyPaymentMethod,
+  mapPaymentServerErrors,
   notificationsToForm,
   paymentToForm,
   storeProfileToForm,
@@ -121,6 +122,39 @@ describe("payment methods body", () => {
     expect(out?.instructions).toBeUndefined();
     expect(out?.autoCancelMinutes).toBeUndefined();
     expect(out?.order).toBe(0);
+  });
+});
+
+describe("a new payment method row", () => {
+  it("starts disabled and requiring proof — the policy only lets a filled-in, proof-requiring row be switched on", () => {
+    const row = emptyPaymentMethod(3);
+    expect(row).toMatchObject({ enabled: false, requiresProof: true, requiresProviderIntegration: false, order: "3" });
+    const [body] = toPaymentMethods({ methods: [{ ...row, method: "INSTAPAY" }] });
+    expect(body).toMatchObject({ method: "INSTAPAY", enabled: false, requiresProof: true });
+  });
+});
+
+describe("mapPaymentServerErrors", () => {
+  it("leaves the paths that have an input untouched", () => {
+    const errors = [{ field: "methods.0.enabled", message: "x" }, { field: "methods.2.requiresProof", message: "y" }, { field: "methods.1.destination.number", message: "z" }];
+    expect(mapPaymentServerErrors(errors)).toEqual(errors);
+  });
+  it("puts the destination rule on the number input, and the provider rule on the on/off switch", () => {
+    expect(
+      mapPaymentServerErrors([
+        { field: "methods.1.destination", message: "needs a number or handle" },
+        { field: "methods.12.requiresProviderIntegration", message: "not supported" },
+      ])
+    ).toEqual([
+      { field: "methods.1.destination.number", message: "needs a number or handle" },
+      { field: "methods.12.enabled", message: "not supported" },
+    ]);
+  });
+  it("does not rewrite a look-alike path", () => {
+    expect(mapPaymentServerErrors([{ field: "methods.x.destination", message: "m" }, { field: "other.0.destination", message: "m" }])).toEqual([
+      { field: "methods.x.destination", message: "m" },
+      { field: "other.0.destination", message: "m" },
+    ]);
   });
 });
 

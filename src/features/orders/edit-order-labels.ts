@@ -6,9 +6,20 @@ const en = {
   governorate: "Governorate", postalCode: "Postal code", preview: "Review changes", save: "Save changes",
   cancel: "Close", loading: "Loading order…", loadError: "Could not load this order for editing.", changes: "Proposed changes",
   old: "Current", next: "Updated", subtotal: "Subtotal", discount: "Discount", shippingFee: "Shipping",
-  giftWrapFee: "Gift wrap", tax: "Tax", total: "Total due on delivery", totalChange: "Change in amount due",
-  noStock: "No available stock", paymentLocked: "Only unpaid cash-on-delivery orders can be edited.", fulfilmentLocked: "Editing is closed once an order is ready or handed over.",
+  giftWrapFee: "Gift wrap", tax: "Tax", total: "New order total", totalChange: "Change in order total",
+  noStock: "No available stock",
   changedAddress: "Delivery address updated", changedNotes: "Order notes updated",
+  // Deposit-policy orders only.
+  paymentHeading: "Payment after this change", depositRequired: "Deposit required", amountReceived: "Amount received",
+  amountReceivedKept: "Verified money is never changed by an edit", depositOutstanding: "Deposit outstanding", remainingBalance: "Remaining balance",
+  overpaid: "Overpaid", overpaidNote: "The customer has paid more than the new total. Any refund is recorded separately — nothing is returned automatically.",
+  paymentStatus: "Payment status", statusWillBecome: "Payment status will become",
+  stockNotAdjusted: "This order has already left the warehouse or been cancelled. Saving changes its items and totals only: stock is not adjusted, and its status, tracking and dates stay as they are.",
+  paymentStatusNames: {
+    NOT_REQUIRED: "Cash on delivery", AWAITING_PAYMENT: "Awaiting payment", SUBMITTED: "Proof submitted", PARTIALLY_PAID: "Partially paid",
+    VERIFIED: "Verified", REJECTED: "Rejected", REFUNDED: "Refunded",
+  } as Record<string, string>,
+  stockNotAdjustedSaved: "Order updated — stock was not adjusted",
 };
 
 export const orderEditLabels = {
@@ -21,9 +32,18 @@ export const orderEditLabels = {
     governorate: "المحافظة", postalCode: "الرمز البريدي", preview: "مراجعة التغييرات", save: "حفظ التغييرات",
     cancel: "إغلاق", loading: "جارٍ تحميل الطلب…", loadError: "تعذر تحميل الطلب للتعديل.", changes: "التغييرات المقترحة",
     old: "الحالي", next: "بعد التعديل", subtotal: "المجموع الفرعي", discount: "الخصم", shippingFee: "الشحن",
-    giftWrapFee: "تغليف الهدايا", tax: "الضريبة", total: "المبلغ المستحق عند الاستلام", totalChange: "التغيير في المبلغ المستحق",
-    noStock: "غير متوفر في المخزون", paymentLocked: "يمكن تعديل الطلبات غير المدفوعة التي تُدفع عند الاستلام فقط.",
-    fulfilmentLocked: "لا يمكن تعديل الطلب بعد تجهيزه للاستلام أو تسليمه.",
+    giftWrapFee: "تغليف الهدايا", tax: "الضريبة", total: "إجمالي الطلب الجديد", totalChange: "التغيير في إجمالي الطلب",
+    noStock: "غير متوفر في المخزون",
     changedAddress: "تم تحديث عنوان التوصيل", changedNotes: "تم تحديث ملاحظات الطلب",
+    paymentHeading: "الدفع بعد هذا التعديل", depositRequired: "العربون المطلوب", amountReceived: "المبلغ المستلم",
+    amountReceivedKept: "التعديل لا يغيّر المبالغ التي تم التحقق منها", depositOutstanding: "العربون المتبقي", remainingBalance: "المبلغ المتبقي",
+    overpaid: "مبلغ زائد", overpaidNote: "دفع العميل أكثر من الإجمالي الجديد. يُسجَّل أي استرداد بشكل منفصل — لا يُرَدّ أي مبلغ تلقائيًا.",
+    paymentStatus: "حالة الدفع", statusWillBecome: "ستصبح حالة الدفع",
+    stockNotAdjusted: "خرج هذا الطلب من المخزن بالفعل أو تم إلغاؤه. الحفظ يغيّر المنتجات والإجماليات فقط: لا يتم تعديل المخزون، وتبقى الحالة والتتبع والمواعيد كما هي.",
+    paymentStatusNames: {
+      NOT_REQUIRED: "الدفع عند الاستلام", AWAITING_PAYMENT: "في انتظار الدفع", SUBMITTED: "تم إرسال الإيصال", PARTIALLY_PAID: "مدفوع جزئيًا",
+      VERIFIED: "تم التحقق", REJECTED: "مرفوض", REFUNDED: "تم الاسترداد",
+    } as Record<string, string>,
+    stockNotAdjustedSaved: "تم تحديث الطلب — لم يتم تعديل المخزون",
   } satisfies typeof en,
 };

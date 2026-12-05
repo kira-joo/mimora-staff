@@ -109,7 +109,7 @@ async function createPickupLocation() {
 
 async function createPaymentSettings() {
   return PaymentSettingsModel.create({
-    methods: [{ method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false }],
+    methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01000000000" } }],
   });
 }
 
@@ -176,7 +176,7 @@ describe("POST /api/shop/orders - place order", () => {
     const request = new NextRequest("http://localhost/api/shop/orders", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "test-key-1", ...(await customerCookieHeader(customer._id.toString())) },
-      body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1 }),
+      body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1 }),
     });
 
     const response = await POST(request, { params: Promise.resolve({}) });
@@ -185,16 +185,17 @@ describe("POST /api/shop/orders - place order", () => {
     expect(response.status).toBe(201);
     expect(body.orderNumber).toMatch(/^ORD-\d{6}$/);
     expect(body.status).toBe("PLACED");
-    expect(body.paymentStatus).toBe("NOT_REQUIRED");
+    expect(body.paymentStatus).toBe("AWAITING_PAYMENT");
     expect(new Decimal(body.subtotal).toFixed(2)).toBe("200.00");
     expect(new Decimal(body.total).toFixed(2)).toBe("200.00");
+    expect(new Decimal(body.depositRequired).toFixed(2)).toBe("100.00");
   });
 
   it("returns 400 naming guestContact when a guest sends none (a guest is a legitimate actor now, not a 401)", async () => {
     const request = new NextRequest("http://localhost/api/shop/orders", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "test-key-2", "x-cart-token": "any" },
-      body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1 }),
+      body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1 }),
     });
 
     const response = await POST(request, { params: Promise.resolve({}) });
@@ -226,7 +227,7 @@ describe("POST /api/shop/orders - place order", () => {
       new NextRequest("http://localhost/api/shop/orders", {
         method: "POST",
         headers: { "content-type": "application/json", "Idempotency-Key": "replay-key", ...cookie },
-        body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1 }),
+        body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1 }),
       });
 
     const response1 = await POST(makeRequest(), { params: Promise.resolve({}) });
@@ -250,7 +251,7 @@ describe("POST /api/shop/orders - place order", () => {
     const request = new NextRequest("http://localhost/api/shop/orders", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "test-key-noterms", ...(await customerCookieHeader(customer._id.toString())) },
-      body: JSON.stringify({ paymentMethod: "COD" }),
+      body: JSON.stringify({ paymentMethod: "INSTAPAY" }),
     });
 
     const response = await POST(request, { params: Promise.resolve({}) });
@@ -272,7 +273,7 @@ describe("POST /api/shop/orders - place order", () => {
     const request = new NextRequest("http://localhost/api/shop/orders", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "test-key-stale", ...(await customerCookieHeader(customer._id.toString())) },
-      body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1 }),
+      body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1 }),
     });
 
     const response = await POST(request, { params: Promise.resolve({}) });
@@ -290,7 +291,7 @@ describe("POST /api/shop/orders - place order", () => {
     const request = new NextRequest("http://localhost/api/shop/orders", {
       method: "POST",
       headers: { "content-type": "application/json", ...(await customerCookieHeader(customer._id.toString())) },
-      body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1 }),
+      body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1 }),
     });
 
     const response = await POST(request, { params: Promise.resolve({}) });
@@ -304,7 +305,7 @@ describe("POST /api/shop/orders - place order", () => {
     const request = new NextRequest("http://localhost/api/shop/orders", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "test-key-3", ...(await customerCookieHeader(customer._id.toString())) },
-      body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1 }),
+      body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1 }),
     });
 
     const response = await POST(request, { params: Promise.resolve({}) });
@@ -341,12 +342,12 @@ describe("POST /api/shop/orders - guest placement", () => {
       new NextRequest("http://localhost/api/shop/orders", {
         method: "POST",
         headers: { "content-type": "application/json", "Idempotency-Key": `g-${Math.random()}`, "x-cart-token": GUEST_TOKEN, ...headers },
-        body: JSON.stringify({ paymentMethod: "COD", termsVersionAccepted: 1, ...body }),
+        body: JSON.stringify({ paymentMethod: "INSTAPAY", termsVersionAccepted: 1, ...body }),
       }),
       { params: Promise.resolve({}) }
     );
 
-  it("reprices a registered COD order, validates stock, and releases only removed quantities", async () => {
+  it("reprices a registered deposit-policy order, validates stock, and releases only removed quantities", async () => {
     const { cart, variant } = await seedGuestCart({ tax: { mode: "ADDED", rate: 10 } });
     const customer = await createCustomer();
     const cookie = await customerCookieHeader(String(customer._id));
@@ -365,7 +366,7 @@ describe("POST /api/shop/orders - guest placement", () => {
     const path = `/api/admin/orders/${original.orderId}/edit`;
     const init = async () => (await staff.call(setup as RouteHandler, path, { params })).json();
     const post = (method: "POST" | "PUT", body: Record<string, unknown>) => staff.call((method === "POST" ? preview : save) as RouteHandler, path, { method, body, params });
-    const extra = await createProductAndVariant("ADD-TO-COD", "35.00", 2);
+    const extra = await createProductAndVariant("ADD-TO-ORDER", "35.00", 2);
     const editable = await init();
     const body = { revision: editable.revision, lines: [{ variantId: String(variant._id), quantity: 2 }, { variantId: String(extra._id), quantity: 1 }] };
     await VariantModel.updateOne({ _id: variant._id }, { $set: { price: new Decimal(110) } });
@@ -375,10 +376,15 @@ describe("POST /api/shop/orders - guest placement", () => {
     const quote = await (await post("POST", body)).json();
     expect(quote).toMatchObject({ subtotal: "255.00", discount: "25.50", shippingFee: "12.00", tax: "24.15", total: "265.65" });
     const payment = (await OrderModel.findById(original.orderId).lean())?.payment;
+    // 100.00 + 5 shipping before the edit → a 55.00 deposit; the quote above is 265.65 → 135.00.
+    expect(quote.deposit).toMatchObject({ before: { depositRequired: "55.00", amountReceived: "0.00" }, after: { depositRequired: "135.00", amountReceived: "0.00", remainingBalance: "265.65" } });
     const options = { ...body, quoteDigest: quote.digest };
     const results = await Promise.all([post("PUT", options), post("PUT", options)]);
     expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
-    expect((await OrderModel.findById(original.orderId).lean())?.payment).toEqual(payment);
+    // The edit recomputes the deposit from the new total and touches nothing else of the payment.
+    const afterEdit = (await OrderModel.findById(original.orderId).lean())?.payment;
+    expect({ ...afterEdit, depositRequired: undefined }).toEqual({ ...payment, depositRequired: undefined });
+    expect(Number(String(afterEdit?.depositRequired))).toBe(135);
     const second = { revision: (await init()).revision, lines: [{ variantId: String(variant._id), quantity: 1 }] };
     const reduced = await (await post("POST", second)).json();
     expect((await post("PUT", { ...second, quoteDigest: reduced.digest })).status).toBe(200);
@@ -392,20 +398,22 @@ describe("POST /api/shop/orders - guest placement", () => {
     await removeHarnessStaff();
   });
 
-  it("locks online-paid, refunded and non-editable fulfillment states", async () => {
+  it("opens the editor for every fulfilment status and every payment state — nothing locks an order any more", async () => {
     await seedGuestCart();
     const { orderId } = await (await place({ guestContact: CONTACT })).json();
     const staff = await signInWithPermissions([AppPermission.ORDER.READ_ONE, "Order.edit"]);
     const { GET: setup } = await import("../../admin/orders/[id]/edit/route");
-    for (const [status, method, paymentStatus] of [
-      ["PLACED", "CARD", "VERIFIED"], ["PLACED", "COD", "REFUNDED"],
-      ["CANCELLED", "COD", "NOT_REQUIRED"], ["READY_FOR_PICKUP", "COD", "NOT_REQUIRED"],
-      ["SHIPPED", "COD", "NOT_REQUIRED"], ["DELIVERED", "COD", "NOT_REQUIRED"],
-    ]) {
-      await OrderModel.updateOne({ _id: orderId }, { $set: { status, "payment.method": method, "payment.status": paymentStatus } });
-      expect((await staff.call(setup as RouteHandler, `/api/admin/orders/${orderId}/edit`, { params: { id: orderId } })).status).toBe(409);
+    const statuses = ["PLACED", "CONFIRMED", "PROCESSING", "READY_FOR_PICKUP", "SHIPPED", "IN_TRANSIT", "DELIVERED", "COLLECTED", "CANCELLED"];
+    const payments = ["NOT_REQUIRED", "AWAITING_PAYMENT", "SUBMITTED", "PARTIALLY_PAID", "VERIFIED", "REJECTED", "REFUNDED"];
+    for (const status of statuses) {
+      for (const paymentStatus of payments) {
+        await OrderModel.updateOne({ _id: orderId }, { $set: { status, "payment.method": paymentStatus === "NOT_REQUIRED" ? "COD" : "INSTAPAY", "payment.status": paymentStatus } });
+        const response = await staff.call(setup as RouteHandler, `/api/admin/orders/${orderId}/edit`, { params: { id: orderId } });
+        expect(response.status, `${status} / ${paymentStatus}`).toBe(200);
+        // The editor is told whether saving a quantity change will move stock.
+        expect(await response.json()).toMatchObject({ orderStatus: status, stockAdjusts: ["PLACED", "CONFIRMED", "PROCESSING", "READY_FOR_PICKUP"].includes(status) });
+      }
     }
-    expect(await ActivityLogModel.countDocuments({ entityId: orderId, action: "edit" })).toBe(0);
     await removeHarnessStaff();
   });
 
@@ -417,7 +425,7 @@ describe("POST /api/shop/orders - guest placement", () => {
 
     expect(response.status).toBe(201);
     expect(body.accessToken).toBe(deriveOrderAccessToken(body.orderId));
-    expect(Object.keys(body).sort()).toEqual(["accessToken", "discount", "orderId", "orderNumber", "paymentStatus", "promisedWindow", "status", "subtotal", "tax", "total"]);
+    expect(Object.keys(body).sort()).toEqual(["accessToken", "depositRequired", "discount", "orderId", "orderNumber", "paymentStatus", "promisedWindow", "status", "subtotal", "tax", "total"]);
 
     const order = await OrderModel.findOne({ orderNumber: body.orderNumber }).lean();
     expect(order?.customerId).toBeUndefined();
@@ -425,7 +433,7 @@ describe("POST /api/shop/orders - guest placement", () => {
     expect(await CartLineModel.countDocuments({ cartId: cart._id })).toBe(0);
   });
 
-  it("adds a regular Gift Box to a guest COD order and preserves access, stock and exact audit history", async () => {
+  it("adds a regular Gift Box to a guest order and preserves access, stock and exact audit history", async () => {
     await seedGuestCart();
     const giftBox = await createProductAndVariant("REGULAR-GIFT-BOX", "45.00", 3);
     await ProductModel.updateOne({ _id: giftBox.productId }, { $set: {
@@ -480,7 +488,7 @@ describe("POST /api/shop/orders - guest placement", () => {
     const customerOrder = await customerResponse.json();
     expect(customerResponse.status).toBe(200);
     expect(Number(customerOrder.total)).toBe(145);
-    expect(customerOrder.paymentStatus).toBe("NOT_REQUIRED");
+    expect(customerOrder.paymentStatus).toBe("AWAITING_PAYMENT");
     expect(customerOrder.status).toBe("PLACED");
     expect(customerOrder.lines).toContainEqual(expect.objectContaining({ sku: "REGULAR-GIFT-BOX", productName: "بوكس هدايا عادي", variantDescription: "عادي", quantity: 1 }));
     expect(customerOrder.timeline.find((event: { type: string }) => event.type === "ORDER_EDITED")).toEqual({ type: "ORDER_EDITED", at: expect.any(String) });
@@ -489,13 +497,13 @@ describe("POST /api/shop/orders - guest placement", () => {
 
   it("snapshots the payment destination and instructions onto the order at placement", async () => {
     await seedGuestCart();
-    await PaymentSettingsModel.updateOne({}, { $set: { methods: [{ method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false, destination: { accountName: "Shop", number: "99" }, instructions: { en: "Pay on delivery", ar: "ادفع عند الاستلام" } }] } });
+    await PaymentSettingsModel.updateOne({}, { $set: { methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { accountName: "Shop", number: "99" }, instructions: { en: "Transfer, then upload the receipt", ar: "حوّل ثم ارفع الإيصال" } }] } });
 
     const body = await (await place({ guestContact: CONTACT })).json();
 
     const order = await OrderModel.findOne({ orderNumber: body.orderNumber }).lean();
     expect(order?.payment.destinationSnapshot).toMatchObject({ accountName: "Shop", number: "99" });
-    expect(order?.payment.instructionsSnapshot).toMatchObject({ en: "Pay on delivery", ar: "ادفع عند الاستلام" });
+    expect(order?.payment.instructionsSnapshot).toMatchObject({ en: "Transfer, then upload the receipt", ar: "حوّل ثم ارفع الإيصال" });
   });
 
   it("snapshots the delivery zone in the order's language: Arabic for an Arabic order, English for an English one", async () => {

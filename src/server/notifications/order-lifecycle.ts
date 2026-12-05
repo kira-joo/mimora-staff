@@ -1,10 +1,11 @@
 import type mongoose from "mongoose";
-import { SortOrder, moneyView, type Money } from "@kira-joo/toolkit-common";
+import { SortOrder, ZERO, moneyView, toMoney, type Money } from "@kira-joo/toolkit-common";
 import { AppRoute } from "../../common/routes/app-route";
 import type { OrderTimelineEntry } from "../commerce/order.schema";
 import { customerRepository, notificationSettingsRepository, orderRepository, returnRepository } from "../core/repositories";
 import { sendTemplatedEmail } from "../core/mail/send-email";
 import { orderEmail, type OrderEmailInput } from "../core/mail/templates/order-emails";
+import { depositSummary, isPolicyOrder } from "../engines/payment-policy/payment-policy";
 import { isEmailEnabledFor, orderEmailKindForEvent } from "../engines/notifications/order-email-policy";
 import { staffNotificationTypeForEvent } from "../engines/notifications/staff-notification-policy";
 import { afterCommit } from "./after-commit";
@@ -98,6 +99,29 @@ async function emailCustomerForEvent(orderId: mongoose.Types.ObjectId, event: Li
     to,
     render: (context) => {
       const money = (value: Money) => (context.currency ? moneyView(context.currency, context.locale === "ar" ? "ar-EG" : "en-US").format(value) : value.toFixed(2));
+      /*
+       * A deposit-policy order's payment and confirmation messages speak of the deposit and the balance, never of cash.
+       * The amount verified by THIS event and the total received at that moment come from the timeline entry's metadata
+       * (a later verification must not rewrite what an earlier email said); a legacy order has none of this.
+       */
+      let policy: OrderEmailInput["policy"];
+      if (isPolicyOrder(order)) {
+        const metadata = event.metadata ?? {};
+        const received = toMoney(typeof metadata.amountReceived === "string" ? metadata.amountReceived : (order.payment.amountReceived ?? ZERO));
+        const depositRequired = toMoney(order.payment.depositRequired ?? ZERO);
+        const summary = depositSummary({ total: order.total, depositRequired, amountReceived: received });
+        const afterDeposit = order.total.minus(depositRequired);
+        policy = {
+          depositRequired: money(depositRequired),
+          amountReceived: money(received),
+          ...(typeof metadata.amountVerified === "string" ? { amountVerifiedNow: money(toMoney(metadata.amountVerified)) } : {}),
+          depositOutstanding: money(summary.depositOutstanding),
+          remainingBalance: money(summary.remainingBalance),
+          ...(afterDeposit.greaterThan(0) ? { balanceAfterDeposit: money(afterDeposit) } : {}),
+          depositMet: summary.depositMet,
+          paidInFull: summary.remainingBalance.isZero(),
+        };
+      }
       const input: OrderEmailInput = {
         kind,
         locale: context.locale,
@@ -106,6 +130,7 @@ async function emailCustomerForEvent(orderId: mongoose.Types.ObjectId, event: Li
         customerName: name,
         total: money(order.total),
         contactEmail: context.contactEmail,
+        ...(policy ? { policy } : {}),
         ...(kind === "payment-rejected" ? { reason: order.payment.verification?.rejectionReason ?? event.reason } : {}),
         ...(refunded ? { refundAmount: money(refunded) } : {}),
         ...(kind === "order-ready-for-pickup" && order.fulfilment.pickupLocationSnapshot

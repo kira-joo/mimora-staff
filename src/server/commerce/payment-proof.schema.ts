@@ -1,5 +1,7 @@
 import { MongoField, MongoSchema, Relation, createMongoModel } from "@kira-joo/backend-toolkit-mongoose";
+import type { Money } from "@kira-joo/toolkit-common";
 import mongoose from "mongoose";
+import { moneyDoubleField } from "../core/money/money-double-field";
 
 /**
  * PaymentProof — submission HISTORY, new in Phase 4A.5.
@@ -50,6 +52,14 @@ export class PaymentProofSchema {
 
   @MongoField({ type: String, enum: ["SUBMITTED", "VERIFIED", "REJECTED"], default: "SUBMITTED" })
   status!: "SUBMITTED" | "VERIFIED" | "REJECTED";
+
+  /** What the customer said they transferred. Required for an order placed under the deposit policy; absent on legacy proofs. A claim only — never counts as money. */
+  @MongoField(moneyDoubleField())
+  amountClaimed?: Money;
+
+  /** What staff verified against the receipt — the only figure that counts toward `Order.payment.amountReceived`. Set when the proof is verified. */
+  @MongoField(moneyDoubleField())
+  amountVerified?: Money;
 
   @MongoField({ type: mongoose.Schema.Types.ObjectId, required: false })
   reviewedBy?: mongoose.Types.ObjectId;

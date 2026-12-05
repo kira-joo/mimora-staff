@@ -18,6 +18,7 @@ import { PaymentSettingsModel } from "../../fulfilment/payment-settings.schema";
 import { PickupLocationModel } from "../../fulfilment/pickup-location.schema";
 import { placeOrderService } from "../order/place-order";
 import { generateQuote } from "./generate-quote";
+import { requiredDeposit } from "../../engines/payment-policy/payment-policy";
 import { transitionOrderStatus } from "../../admin/orders/transition-order-status";
 
 process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test?replicaSet=rs0&directConnection=true";
@@ -46,7 +47,7 @@ async function seed(options: { exceptions?: Array<{ date: Date; closed: boolean;
     tax: { mode: "ADDED", rate: 0 },
     ...(options.shippingDays ? { shippingDays: options.shippingDays } : {}),
   });
-  await PaymentSettingsModel.create({ methods: [{ method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false }] });
+  await PaymentSettingsModel.create({ methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01000000000" } }] });
   await PageModel.create({ slug: "terms", title: { en: "Terms", ar: "شروط" }, content: { en: "T", ar: "ش" }, published: true, version: 1 });
   await DeliveryZoneModel.create({ name: { en: "Cairo", ar: "القاهرة" }, fee: new Decimal("25.00"), leadDays: options.leadDays ?? 2, ...(options.leadDaysMin !== undefined ? { leadDaysMin: options.leadDaysMin } : {}), active: true });
   await OperatingHoursModel.create({ weekly: sunThu, exceptions: options.exceptions ?? [] });
@@ -66,9 +67,14 @@ async function seed(options: { exceptions?: Array<{ date: Date; closed: boolean;
   await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
 }
 
-async function quoteAndPlace() {
+async function quoteAndPlace(options: { depositVerified?: boolean } = {}) {
   const quote = await generateQuote({ actor: { kind: "customer", customer }, locale: "en", now });
-  const placed = await placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: `k-${new mongoose.Types.ObjectId()}`, locale: "en", now });
+  const placed = await placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: `k-${new mongoose.Types.ObjectId()}`, locale: "en", now });
+  if (options.depositVerified) {
+    // A deposit-policy order is only confirmed once staff have verified its deposit.
+    const stamped = await OrderModel.findById(placed.orderId).lean();
+    await OrderModel.updateOne({ _id: placed.orderId }, { $set: { "payment.status": "PARTIALLY_PAID", "payment.amountReceived": Number(String(stamped!.payment.depositRequired)) } });
+  }
   const order = await OrderModel.findById(placed.orderId).lean();
   return { quote, placed, order };
 }
@@ -110,6 +116,20 @@ describe("the quote and the order promise the same dates", () => {
     expect(order?.fulfilment.promisedWindow?.to.toISOString()).toBe(quote.fulfilment?.promisedWindow.to.toISOString());
   });
 
+  it("the quote's deposit is the deposit the order snapshots and the placement answers with", async () => {
+    await seed();
+    const { quote, placed, order } = await quoteAndPlace();
+
+    // total = 100.00 + the zone's fee; the deposit is half of it rounded up to a multiple of 5, from the same engine.
+    expect(quote.depositRequired?.toFixed(2)).toBe(requiredDeposit(quote.total).toFixed(2));
+    expect(quote.depositRequired?.mod(5).isZero()).toBe(true);
+    expect(placed.depositRequired?.toFixed(2)).toBe(quote.depositRequired?.toFixed(2));
+    expect(order?.payment.policy).toBe("DEPOSIT_50_V1");
+    expect(Number(String(order?.payment.depositRequired))).toBe(Number(quote.depositRequired?.toFixed(2)));
+    expect(Number(String(order?.payment.amountReceived))).toBe(0);
+    expect(order?.payment.status).toBe("AWAITING_PAYMENT");
+  });
+
   it("pickup readiness respects the hours in both", async () => {
     await seed({ mode: "PICKUP" });
     const { quote, order } = await quoteAndPlace();
@@ -121,7 +141,7 @@ describe("the quote and the order promise the same dates", () => {
   it("both refuse when the promise would pass the booking window", async () => {
     await seed({ maxDaysAhead: 1 }); // the earliest date is Sunday: three days from Thursday
     await expect(generateQuote({ actor: { kind: "customer", customer }, locale: "en", now })).rejects.toThrow(/BEYOND_BOOKING_WINDOW/);
-    await expect(placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "k-window", locale: "en", now })).rejects.toThrow(/BEYOND_BOOKING_WINDOW/);
+    await expect(placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "k-window", locale: "en", now })).rejects.toThrow(/BEYOND_BOOKING_WINDOW/);
     expect(await OrderModel.countDocuments({})).toBe(0);
   });
 
@@ -166,7 +186,7 @@ describe("the delivery estimate counts from confirmation", () => {
 
   it("confirming a delivery order re-dates its promise from the confirmation, not the placement", async () => {
     await seed({ shippingDays: [0, 1, 2, 3, 4], leadDaysMin: 3, leadDays: 5 });
-    const { order } = await quoteAndPlace();
+    const { order } = await quoteAndPlace({ depositVerified: true });
     expect(order?.fulfilment.promiseFromConfirmation).toBe(true);
     // Provisional, from placement (Thu 15:00 → counts from Sunday): Wed 2 – Sun 6 Sep.
     expect(order?.fulfilment.promisedWindow?.from.toISOString()).toBe("2026-09-01T21:00:00.000Z");
@@ -178,18 +198,17 @@ describe("the delivery estimate counts from confirmation", () => {
     expect(confirmed.fulfilment.promisedWindow?.to.toISOString()).toBe("2026-09-06T21:00:00.000Z");
   });
 
-  it("does not wait for a transfer: the re-dating happens at confirmation whatever the payment status", async () => {
+  it("does not wait for the balance: the re-dating happens at confirmation, once the deposit is verified, whatever is still owed", async () => {
     await seed({ shippingDays: [0, 1, 2, 3, 4], leadDaysMin: 3, leadDays: 5 });
-    const { order } = await quoteAndPlace();
-    await OrderModel.updateOne({ _id: order!._id }, { $set: { "payment.status": "AWAITING_PAYMENT" } });
+    const { order } = await quoteAndPlace({ depositVerified: true });
     const confirmed = await transitionOrderStatus({ orderId: order!._id.toString(), to: "CONFIRMED", staffId, now: confirmedAt });
-    expect(confirmed.payment.status).toBe("AWAITING_PAYMENT");
+    expect(confirmed.payment.status).toBe("PARTIALLY_PAID");
     expect(confirmed.fulfilment.promisedWindow?.from.toISOString()).toBe("2026-09-02T21:00:00.000Z");
   });
 
   it("never re-dates an order placed before the rule — its saved promise stands", async () => {
     await seed({ shippingDays: [0, 1, 2, 3, 4], leadDaysMin: 3, leadDays: 5 });
-    const { order } = await quoteAndPlace();
+    const { order } = await quoteAndPlace({ depositVerified: true });
     await OrderModel.updateOne({ _id: order!._id }, { $unset: { "fulfilment.promiseFromConfirmation": "" } });
     const saved = order?.fulfilment.promisedWindow;
     const confirmed = await transitionOrderStatus({ orderId: order!._id.toString(), to: "CONFIRMED", staffId, now: confirmedAt });
@@ -198,7 +217,7 @@ describe("the delivery estimate counts from confirmation", () => {
 
   it("confirms the order and keeps the provisional promise when its zone no longer exists", async () => {
     await seed({ shippingDays: [0, 1, 2, 3, 4], leadDaysMin: 3, leadDays: 5 });
-    const { order } = await quoteAndPlace();
+    const { order } = await quoteAndPlace({ depositVerified: true });
     await DeliveryZoneModel.deleteMany({});
     const confirmed = await transitionOrderStatus({ orderId: order!._id.toString(), to: "CONFIRMED", staffId, now: confirmedAt });
     expect(confirmed.status).toBe("CONFIRMED");
@@ -207,7 +226,7 @@ describe("the delivery estimate counts from confirmation", () => {
 
   it("only confirmation re-dates: later status changes leave the promise alone", async () => {
     await seed({ shippingDays: [0, 1, 2, 3, 4], leadDaysMin: 3, leadDays: 5 });
-    const { order } = await quoteAndPlace();
+    const { order } = await quoteAndPlace({ depositVerified: true });
     const confirmed = await transitionOrderStatus({ orderId: order!._id.toString(), to: "CONFIRMED", staffId, now: confirmedAt });
     const processing = await transitionOrderStatus({ orderId: order!._id.toString(), to: "PROCESSING", staffId, now: new Date("2026-09-03T07:00:00Z") });
     expect(processing.fulfilment.promisedWindow).toEqual(confirmed.fulfilment.promisedWindow);

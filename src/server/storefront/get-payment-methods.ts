@@ -1,5 +1,6 @@
 import { paymentSettingsRepository } from "../core/repositories";
 import type { LocalizedString } from "@kira-joo/toolkit-common";
+import { isCheckoutMethod } from "../engines/payment-policy/checkout-method";
 
 export interface PaymentMethodView {
   method: string;
@@ -10,7 +11,8 @@ export interface PaymentMethodView {
 }
 
 /**
- * Enabled payment methods, display fields only — MDS §11.1: "never a
+ * Payment methods a customer can place a NEW order with (`isCheckoutMethod`: INSTAPAY / VODAFONE_CASH, enabled,
+ * proof required, no provider) — display fields only — MDS §11.1: "never a
  * secret, never an internal note." `destination` (account name/number/
  * handle) is NOT a secret here: it is the information a customer needs to
  * complete a manual transfer (MDS §13: "show destination + exact amount"),
@@ -30,7 +32,8 @@ export async function getPaymentMethods(): Promise<PaymentMethodView[]> {
   if (!settings) return [];
 
   return settings.methods
-    .filter((method) => method.enabled)
+    // Exactly what placement accepts (isCheckoutMethod) — a method listed here can always be ordered with.
+    .filter((method) => isCheckoutMethod(method))
     .sort((a, b) => a.order - b.order)
     .map((method) => ({
       method: method.method,

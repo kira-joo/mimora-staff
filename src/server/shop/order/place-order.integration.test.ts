@@ -41,8 +41,11 @@ async function createFulfilmentSettings() {
 async function createPaymentSettings() {
   return PaymentSettingsModel.create({
     methods: [
+      // COD stays configured AND enabled to prove placement refuses it anyway; TRANSFER is an enabled key the policy does not accept.
       { method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false },
-      { method: "TRANSFER", enabled: true, order: 1, requiresProof: true, requiresProviderIntegration: false, destination: { accountName: "Acme Store", number: "1234567890" } },
+      { method: "INSTAPAY", enabled: true, order: 1, requiresProof: true, requiresProviderIntegration: false, destination: { accountName: "Acme Store", number: "1234567890" } },
+      { method: "VODAFONE_CASH", enabled: true, order: 2, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01012345678" } },
+      { method: "TRANSFER", enabled: true, order: 3, requiresProof: true, requiresProviderIntegration: false, destination: { number: "999" } },
     ],
   });
 }
@@ -131,7 +134,7 @@ describe("placeOrderService", () => {
 
     const result = await placeOrderService({
       customer,
-      paymentMethod: "COD",
+      paymentMethod: "INSTAPAY",
       termsVersionAccepted: 1,
       idempotencyKey: "test-key-1",
       locale: "en",
@@ -140,14 +143,19 @@ describe("placeOrderService", () => {
 
     expect(result.orderNumber).toMatch(/^ORD-\d{6}$/);
     expect(result.status).toBe("PLACED");
-    expect(result.paymentStatus).toBe("NOT_REQUIRED");
+    expect(result.paymentStatus).toBe("AWAITING_PAYMENT");
+    // 100.00 pickup total → 50.00 deposit, snapshotted on the order and returned to the customer.
+    expect(result.depositRequired?.toFixed(2)).toBe("50.00");
     expect(result.subtotal.toFixed(2)).toBe("100.00");
     expect(result.total.toFixed(2)).toBe("100.00");
 
     const order = await OrderModel.findOne({ orderNumber: result.orderNumber });
     expect(order).toBeTruthy();
     expect(order!.customerId?.toString()).toBe(customer._id);
-    expect(order!.payment.method).toBe("COD");
+    expect(order!.payment.method).toBe("INSTAPAY");
+    expect(order!.payment.policy).toBe("DEPOSIT_50_V1");
+    expect(Number(String(order!.payment.depositRequired))).toBe(50);
+    expect(Number(String(order!.payment.amountReceived))).toBe(0);
 
     const lines = await OrderLineModel.find({ orderId: order!._id });
     expect(lines).toHaveLength(1);
@@ -177,7 +185,7 @@ describe("placeOrderService", () => {
 
     const result = await placeOrderService({
       customer,
-      paymentMethod: "COD",
+      paymentMethod: "INSTAPAY",
       termsVersionAccepted: 1,
       idempotencyKey: "test-key-loc",
       locale: "ar",
@@ -193,7 +201,7 @@ describe("placeOrderService", () => {
     const customer = customerIdentity();
 
     await expect(
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "test-key-2", locale: "en", now: new Date() })
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-2", locale: "en", now: new Date() })
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -206,7 +214,7 @@ describe("placeOrderService", () => {
     });
 
     await expect(
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "test-key-3", locale: "en", now: new Date() })
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-3", locale: "en", now: new Date() })
     ).rejects.toThrow(ConflictError);
   });
 
@@ -218,7 +226,7 @@ describe("placeOrderService", () => {
     await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
 
     await expect(
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "test-key-4", locale: "en", now: new Date() })
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-4", locale: "en", now: new Date() })
     ).rejects.toThrow(ConflictError);
   });
 
@@ -234,7 +242,7 @@ describe("placeOrderService", () => {
     await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
 
     await expect(
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "test-key-5", locale: "en", now: new Date() })
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-5", locale: "en", now: new Date() })
     ).rejects.toThrow(NotFoundError);
   });
 
@@ -250,11 +258,11 @@ describe("placeOrderService", () => {
     await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
 
     await expect(
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "test-key-6", locale: "en", now: new Date() })
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-6", locale: "en", now: new Date() })
     ).rejects.toThrow(ConflictError);
   });
 
-  it("marks a TRANSFER payment as AWAITING_PAYMENT", async () => {
+  it("marks an INSTAPAY payment as AWAITING_PAYMENT", async () => {
     const customer = customerIdentity();
     const { variant } = await createProductAndVariant("TEST-TRANSFER", "60.00");
     const location = await createPickupLocation();
@@ -269,7 +277,7 @@ describe("placeOrderService", () => {
 
     const result = await placeOrderService({
       customer,
-      paymentMethod: "TRANSFER",
+      paymentMethod: "INSTAPAY",
       termsVersionAccepted: 1,
       idempotencyKey: "test-key-transfer",
       locale: "en",
@@ -287,7 +295,7 @@ describe("placeOrderService", () => {
     const { variant } = await createProductAndVariant("TEST-BADMETHOD", "10.00");
     const location = await createPickupLocation();
     await createFulfilmentSettings();
-    await createPaymentSettings(); // configures only COD and TRANSFER
+    await createPaymentSettings(); // configures COD, INSTAPAY, VODAFONE_CASH and TRANSFER — not WALLET
 
     const cart = await CartModel.create({
       customerId: customer._id,
@@ -306,7 +314,7 @@ describe("placeOrderService", () => {
     const location = await createPickupLocation();
     await createFulfilmentSettings();
     await PaymentSettingsModel.create({
-      methods: [{ method: "COD", enabled: false, order: 0, requiresProof: false, requiresProviderIntegration: false }],
+      methods: [{ method: "INSTAPAY", enabled: false, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01000000000" } }],
     });
 
     const cart = await CartModel.create({
@@ -316,8 +324,85 @@ describe("placeOrderService", () => {
     await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
 
     await expect(
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: "test-key-disabled", locale: "en", now: new Date() })
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-disabled", locale: "en", now: new Date() })
     ).rejects.toThrow(NotFoundError);
+  });
+
+  describe("payment policy — only INSTAPAY and VODAFONE_CASH, proof required, a deposit stamped on the order", () => {
+    async function readyCart(sku: string, price = "103.00") {
+      const customer = customerIdentity();
+      const { variant } = await createProductAndVariant(sku, price);
+      const location = await createPickupLocation();
+      await createFulfilmentSettings();
+      const cart = await CartModel.create({ customerId: customer._id, fulfilmentDraft: { mode: "PICKUP", pickupLocationId: location._id } });
+      await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
+      return { customer, variant, cart };
+    }
+    const place = (customer: CustomerIdentity, paymentMethod: string, key: string) =>
+      placeOrderService({ customer, paymentMethod, termsVersionAccepted: 1, idempotencyKey: key, locale: "en", now: new Date() });
+
+    async function expectNothingPersisted(variantId: mongoose.Types.ObjectId, cartId: mongoose.Types.ObjectId) {
+      expect(await OrderModel.countDocuments({})).toBe(0);
+      expect((await VariantModel.findById(variantId))!.stock).toBe(10);
+      expect(await CartLineModel.countDocuments({ cartId })).toBe(1);
+    }
+
+    it("accepts INSTAPAY and VODAFONE_CASH, each stamped with the policy and a deposit of at least half the total rounded up to a multiple of 5", async () => {
+      await createPaymentSettings();
+      for (const method of ["INSTAPAY", "VODAFONE_CASH"]) {
+        await OrderModel.deleteMany({});
+        await CartModel.deleteMany({});
+        await CartLineModel.deleteMany({});
+        const { customer } = await readyCart(`SKU-${method}`, "103.00");
+        const placed = await place(customer, method, `k-${method}`);
+        expect(placed.paymentStatus).toBe("AWAITING_PAYMENT");
+        expect(placed.depositRequired?.toFixed(2)).toBe("55.00"); // 51.50 → 55
+        const order = await OrderModel.findOne({ orderNumber: placed.orderNumber }).lean();
+        expect(order?.payment.method).toBe(method);
+        expect(order?.payment.policy).toBe("DEPOSIT_50_V1");
+        expect(Number(String(order?.payment.depositRequired))).toBe(55);
+        expect(Number(String(order?.payment.amountReceived))).toBe(0);
+      }
+    });
+
+    it("refuses COD even though its row is enabled — nothing is stored, no stock moves, the cart is intact", async () => {
+      await createPaymentSettings();
+      const { customer, variant, cart } = await readyCart("SKU-COD");
+      await expect(place(customer, "COD", "k-cod")).rejects.toThrow(ConflictError);
+      await expect(place(customer, "COD", "k-cod")).rejects.toThrow(/cannot be used for a new order/);
+      await expectNothingPersisted(variant._id, cart._id);
+    });
+
+    it("refuses COD even when its row is switched on AND says it requires proof", async () => {
+      await PaymentSettingsModel.create({ methods: [{ method: "COD", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "1" } }] });
+      const { customer, variant, cart } = await readyCart("SKU-COD2");
+      await expect(place(customer, "COD", "k-cod2")).rejects.toThrow(ConflictError);
+      await expectNothingPersisted(variant._id, cart._id);
+    });
+
+    it("refuses an accepted key whose row does not require proof — no NOT_REQUIRED order can be created", async () => {
+      await PaymentSettingsModel.create({ methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false, destination: { number: "1" } }] });
+      const { customer, variant, cart } = await readyCart("SKU-NOPROOF");
+      await expect(place(customer, "INSTAPAY", "k-noproof")).rejects.toThrow(ConflictError);
+      await expectNothingPersisted(variant._id, cart._id);
+    });
+
+    it("refuses a provider-integrated row", async () => {
+      await PaymentSettingsModel.create({ methods: [{ method: "VODAFONE_CASH", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: true, destination: { number: "1" } }] });
+      const { customer, variant, cart } = await readyCart("SKU-PROVIDER");
+      await expect(place(customer, "VODAFONE_CASH", "k-provider")).rejects.toThrow(ConflictError);
+      await expectNothingPersisted(variant._id, cart._id);
+    });
+
+    it("refuses an enabled key the policy does not accept (TRANSFER), a disabled accepted key, and a key that is not configured", async () => {
+      await createPaymentSettings();
+      const { customer, variant, cart } = await readyCart("SKU-KEYS");
+      await expect(place(customer, "TRANSFER", "k-transfer")).rejects.toThrow(ConflictError);
+      await expect(place(customer, "WALLET", "k-wallet")).rejects.toThrow(NotFoundError);
+      await PaymentSettingsModel.updateOne({}, { $set: { "methods.1.enabled": false } });
+      await expect(place(customer, "INSTAPAY", "k-disabled")).rejects.toThrow(NotFoundError);
+      await expectNothingPersisted(variant._id, cart._id);
+    });
   });
 
   describe("D-13 — the accepted terms version", () => {
@@ -333,7 +418,7 @@ describe("placeOrderService", () => {
     }
 
     const place = (customer: CustomerIdentity, termsVersionAccepted: number, now = new Date()) =>
-      placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted, idempotencyKey: `k-${new mongoose.Types.ObjectId()}`, locale: "en", now });
+      placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted, idempotencyKey: `k-${new mongoose.Types.ObjectId()}`, locale: "en", now });
 
     it("records the accepted version and when it was accepted", async () => {
       const { customer } = await readyPickupCart("TERMS-OK");

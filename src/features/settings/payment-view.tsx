@@ -11,10 +11,14 @@ import { getPaymentSettingsEndpoint, updatePaymentSettingsEndpoint, type Payment
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { usePermission } from "src/features/auth/use-permission";
 import { WHOLE_NUMBER } from "./settings-helpers";
-import { describePaymentChanges, emptyPaymentMethod, paymentToForm, toPaymentMethods, type PaymentFormValues } from "./settings-bodies";
+import { describePaymentChanges, emptyPaymentMethod, mapPaymentServerErrors, paymentToForm, toPaymentMethods, type PaymentFormValues } from "./settings-bodies";
 import { AddRowButton, ReadOnlyNotice, RowFrame, SettingsNote } from "./settings-fields";
 
 type Form = PaymentFormValues;
+
+/** What the server enforces on save (`validatePaymentMethodsForSave`), said once at the top of the screen. */
+const PAYMENT_POLICY_NOTE =
+  "Customers can pay only by InstaPay or Vodafone Cash; an enabled method must require proof and have a transfer number or handle. Other methods, such as legacy COD, can stay saved but disabled.";
 
 /** `ArrayMaxSize(20)` on the DTO. */
 const MAX_METHODS = 20;
@@ -36,7 +40,7 @@ function MethodRow({ form, index, disabled, onRemove }: { form: UseFormReturn<Fo
           control={form.control}
           name={`${p}.method`}
           label="Method key"
-          description="The identifier orders record, e.g. COD or WALLET. Customers see the instructions below, not this."
+          description="The identifier orders record. Customers can pay only with INSTAPAY or VODAFONE_CASH; any other key, such as legacy COD, can stay saved but disabled."
           dir="ltr"
           controlClassName="st-figure"
           disabled={disabled}
@@ -168,6 +172,16 @@ function PaymentForm({ settings, canUpdate }: { settings: PaymentSettings; canUp
       submitButtonText="Save payment settings"
       hideDefaultActions={!canUpdate}
       warnOnUnsavedChanges
+      onError={(error) => {
+        // The form already set each server error on its own path; re-point the two paths that have no input of their own,
+        // and clear the originals — an error left on a path no input owns would never clear and would block the next save.
+        const raw = error.validationErrors ?? [];
+        const mapped = mapPaymentServerErrors(raw);
+        raw.forEach((entry, index) => {
+          if (mapped[index]!.field !== entry.field) form.clearErrors(entry.field as never);
+        });
+        for (const { field, message } of mapped) form.setError(field as never, { type: "server", message });
+      }}
       onSuccess={(result) => {
         setSaved(result.methods);
         form.reset(paymentToForm(result.methods));
@@ -191,6 +205,9 @@ export function PaymentView() {
       {(settings) => (
         <PageShell title="Payment settings" description="Where customers send money, and how long they have to pay.">
           {canUpdate ? null : <ReadOnlyNotice />}
+          <div className="mb-4" role="note">
+            <SettingsNote>{PAYMENT_POLICY_NOTE}</SettingsNote>
+          </div>
           <PaymentForm key={settings.updatedAt} settings={settings} canUpdate={canUpdate} />
         </PageShell>
       )}

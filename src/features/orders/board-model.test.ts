@@ -32,6 +32,18 @@ describe("advanceStepsFor", () => {
     expect(advanceStepsFor(card({ status: "PROCESSING", paymentStatus: "VERIFIED" }))).toEqual([{ to: "SHIPPED", blocked: false }]);
   });
 
+  it("a deposit-policy card gates Confirm on its deposit and never gates a hand-over on the balance", () => {
+    expect(advanceStepsFor({ ...card({ status: "PLACED", paymentStatus: "PARTIALLY_PAID" }), depositPolicy: { depositMet: false } })).toEqual([{ to: "CONFIRMED", blocked: true }]);
+    expect(advanceStepsFor({ ...card({ status: "PLACED", paymentStatus: "PARTIALLY_PAID" }), depositPolicy: { depositMet: true } })).toEqual([{ to: "CONFIRMED", blocked: false }]);
+    expect(advanceStepsFor({ ...card({ status: "PROCESSING", paymentStatus: "PARTIALLY_PAID" }), depositPolicy: { depositMet: true } })).toEqual([{ to: "SHIPPED", blocked: false }]);
+    expect(advanceStepsFor({ ...card({ status: "PROCESSING", paymentStatus: "REFUNDED" }), depositPolicy: { depositMet: true } })).toEqual([{ to: "SHIPPED", blocked: true }]);
+  });
+
+  it("a legacy card (no depositPolicy) is gated exactly as before — PARTIALLY_PAID never settles it", () => {
+    expect(advanceStepsFor(card({ status: "PROCESSING", paymentStatus: "PARTIALLY_PAID" }))).toEqual([{ to: "SHIPPED", blocked: true }]);
+    expect(advanceStepsFor(card({ status: "PLACED", paymentStatus: "AWAITING_PAYMENT" }))).toEqual([{ to: "CONFIRMED", blocked: false }]);
+  });
+
   it("every step it can offer has a button label", () => {
     for (const status of ["PLACED", "CONFIRMED", "PROCESSING", "READY_FOR_PICKUP", "SHIPPED", "IN_TRANSIT"] as const) {
       for (const mode of ["DELIVERY", "PICKUP"] as const) {

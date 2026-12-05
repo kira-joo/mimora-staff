@@ -330,9 +330,18 @@ export class OrderSchema {
         method: { type: String, required: true },
         status: {
           type: String,
-          enum: ["NOT_REQUIRED", "AWAITING_PAYMENT", "SUBMITTED", "VERIFIED", "REJECTED", "REFUNDED"],
+          enum: ["NOT_REQUIRED", "AWAITING_PAYMENT", "SUBMITTED", "PARTIALLY_PAID", "VERIFIED", "REJECTED", "REFUNDED"],
           default: "NOT_REQUIRED",
         },
+        /*
+         * The deposit policy (`engines/payment-policy`). All three are optional and written ONLY by placement, never
+         * defaulted: an order without `policy` is a legacy order and is judged by the old rules alone.
+         * `amountReceived` is always the Decimal sum of this order's VERIFIED proofs' `amountVerified`, rewritten in
+         * the transaction that changes a proof — never `$inc` on a double.
+         */
+        policy: { type: String, required: false },
+        depositRequired: moneyDoubleField(),
+        amountReceived: moneyDoubleField(),
         destinationSnapshot: {
           type: new mongoose.Schema(
             { accountName: { type: String, required: false }, number: { type: String, required: false }, handle: { type: String, required: false } },
@@ -376,7 +385,13 @@ export class OrderSchema {
   })
   payment!: {
     method: string;
-    status: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+    status: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "PARTIALLY_PAID" | "VERIFIED" | "REJECTED" | "REFUNDED";
+    /** `DEPOSIT_50_V1` on an order placed under the deposit policy; absent on a legacy order. */
+    policy?: string;
+    /** Snapshot at placement (at least half the total, rounded up to a multiple of 5); recomputed from the new total when staff edit the order. Stamped orders only. */
+    depositRequired?: Money;
+    /** The sum of this order's staff-VERIFIED proofs. Stamped orders only; starts at 0. */
+    amountReceived?: Money;
     destinationSnapshot?: { accountName?: string; number?: string; handle?: string };
     /** The payment instructions as shown at placement ("transfer to X, then upload the receipt"), frozen like the destination. */
     instructionsSnapshot?: LocalizedString;

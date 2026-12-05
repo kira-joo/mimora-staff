@@ -1,6 +1,6 @@
 import type { LocalizedString, Money } from "@kira-joo/toolkit-common";
 import type { OrderSchema } from "../../commerce/order.schema";
-import type { OrderStatus } from "../../engines/order-state/order-state.types";
+import type { OrderStatus, PaymentStatus } from "../../engines/order-state/order-state.types";
 
 /**
  * Response shape for `POST /api/shop/orders` — customer's view of the placed
@@ -17,8 +17,10 @@ export interface PlaceOrderView {
   tax: Money;
   total: Money;
   status: OrderStatus;
-  paymentStatus: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+  paymentStatus: PaymentStatus;
   promisedWindow?: { from: Date; to: Date };
+  /** The deposit due now (at least half the total, rounded up to a multiple of EGP 5). Present for every order placed under the payment policy. */
+  depositRequired?: Money;
   /** Guest orders only — the capability to view, cancel and pay this order (`x-order-access-token`). Never present for a customer order. */
   accessToken?: string;
 }
@@ -32,7 +34,7 @@ export interface OrderListItemView {
   orderNumber: string;
   placedAt: Date;
   status: OrderStatus;
-  paymentStatus: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+  paymentStatus: PaymentStatus;
   total: Money;
   itemCount: number;
 }
@@ -64,7 +66,7 @@ export interface OrderDetailView {
   orderNumber: string;
   placedAt: Date;
   status: OrderStatus;
-  paymentStatus: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+  paymentStatus: PaymentStatus;
   lines: OrderLineView[];
   subtotal: Money;
   discount: Money;
@@ -126,13 +128,35 @@ export type OrderTimelineView = Array<{
 
 export interface OrderPaymentView {
   method: string;
-  status: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+  status: PaymentStatus;
   /** Only while `status` is REJECTED — the staff reason, verbatim. */
   rejectionReason?: string;
   /** Where to pay, as frozen at placement — only while the customer still has something to pay or prove. */
   destination?: { accountName?: string; number?: string; handle?: string };
   /** How to pay, as frozen at placement, in both locales. */
   instructions?: LocalizedString;
+  /**
+   * Deposit-policy fields — present only on an order placed under the policy (`policy === "DEPOSIT_50_V1"`); a legacy
+   * order carries none of them, and a client branches on `policy`.
+   */
+  policy?: "DEPOSIT_50_V1";
+  depositRequired?: string;
+  amountReceived?: string;
+  depositOutstanding?: string;
+  remainingBalance?: string;
+  overpaid?: string;
+  depositMet?: boolean;
+  /** Every proof the customer submitted, oldest first. `amountVerified` is what staff counted; `amountClaimed` is only what the customer said. */
+  proofs?: OrderPaymentProofView[];
+}
+
+export interface OrderPaymentProofView {
+  submittedAt: Date;
+  status: "SUBMITTED" | "VERIFIED" | "REJECTED";
+  amountClaimed?: string;
+  amountVerified?: string;
+  reviewedAt?: Date;
+  rejectionReason?: string;
 }
 
 /**
@@ -145,5 +169,5 @@ export interface OrderPaymentView {
 export interface PaymentProofSubmissionView {
   proofId: string;
   submittedAt: Date;
-  paymentStatus: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+  paymentStatus: PaymentStatus;
 }

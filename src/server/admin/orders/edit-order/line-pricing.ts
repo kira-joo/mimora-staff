@@ -10,7 +10,12 @@ import type { StockReservation } from "../../../engines/order-placement/reserve-
 type DraftLine = { variantId: string; quantity: number };
 export type RevisedLine = Omit<OrderLineSchema, "_id" | "lineDiscount"> & { _id?: OrderLineSchema["_id"] };
 
-export async function priceEditLines(previous: OrderLineSchema[], target: DraftLine[] | undefined, locale: "ar" | "en", reprice: boolean) {
+/**
+ * `moveStock: false` — the order no longer holds stock the shop could give back or take (goods have left, or it was
+ * cancelled and its stock already released). The lines and totals are still revised, but no reservation or release is
+ * produced and the catalog is not asked whether the extra quantity is in stock; an unchanged line needs no catalog entry.
+ */
+export async function priceEditLines(previous: OrderLineSchema[], target: DraftLine[] | undefined, locale: "ar" | "en", reprice: boolean, moveStock = true) {
   const old = new Map(previous.map((line) => [String(line.variantId), line]));
   const requested = target ?? previous.map((line) => ({ variantId: String(line.variantId), quantity: line.quantity }));
   const quantities = new Map(requested.map((line) => [line.variantId.toLowerCase(), line.quantity]));
@@ -26,7 +31,7 @@ export async function priceEditLines(previous: OrderLineSchema[], target: DraftL
   const releases: StockReservation[] = [];
   for (const id of ids) {
     const delta = (quantities.get(id) ?? 0) - (old.get(id)?.quantity ?? 0);
-    if (!delta) continue;
+    if (!delta || !moveStock) continue;
     const variant = variants.get(id);
     if (!variant) throw new ConflictError("An edited variant no longer exists. Stock cannot be reconciled.");
     const reservation = { variantId: variant._id, quantity: Math.abs(delta), backorderPolicy: "DENY" as const };
@@ -47,19 +52,21 @@ export async function priceEditLines(previous: OrderLineSchema[], target: DraftL
     const original = old.get(id);
     const variant = variants.get(id);
     const product = variant && products.get(String(variant.productId));
-    if (!variant || !product) throw new ConflictError("An order item no longer has a catalog price.");
+    // An untouched line of an order that holds no stock keeps its own snapshot; it never needs the catalog.
+    const needsCatalog = moveStock || reprice || !original;
+    if (needsCatalog && (!variant || !product)) throw new ConflictError("An order item no longer has a catalog price.");
     if (original) {
-      const unitPrice = reprice ? variant.price : original.unitPrice;
+      const unitPrice = reprice ? variant!.price : original.unitPrice;
       lines.push({
         _id: original._id, orderId: original.orderId, lineNumber: original.lineNumber, variantId: original.variantId,
-        productId: original.productId ?? product._id, sku: original.sku, productName: original.productName,
+        productId: original.productId ?? product?._id, sku: original.sku, productName: original.productName,
         variantDescription: original.variantDescription, quantity, unitPrice, lineTotal: unitPrice.mul(quantity),
         unitCost: original.unitCost, promotionCode: original.promotionCode,
       });
     } else {
-      const snapshot = editLineSnapshot(product, variant, locale);
+      const snapshot = editLineSnapshot(product!, variant!, locale);
       // A nonempty placed order provides the owning order id. The service validates this before pricing.
-      lines.push({ ...snapshot, orderId: previous[0].orderId, lineNumber: ++nextLineNumber, quantity, lineTotal: variant.price.mul(quantity) });
+      lines.push({ ...snapshot, orderId: previous[0].orderId, lineNumber: ++nextLineNumber, quantity, lineTotal: variant!.price.mul(quantity) });
     }
   }
   return { lines, products, variants, additions, releases };

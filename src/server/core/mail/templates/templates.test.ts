@@ -171,3 +171,83 @@ describe("layout helpers", () => {
     expect(durationPhrase(30, "ar")).toBe("30 دقيقة");
   });
 });
+
+describe("order emails for a deposit-policy order", () => {
+  const policy = (overrides: Partial<NonNullable<OrderEmailInput["policy"]>> = {}): NonNullable<OrderEmailInput["policy"]> => ({
+    depositRequired: "EGP 105.00",
+    amountReceived: "EGP 0.00",
+    depositOutstanding: "EGP 105.00",
+    remainingBalance: "EGP 210.00",
+    balanceAfterDeposit: "EGP 105.00",
+    depositMet: false,
+    paidInFull: false,
+    ...overrides,
+  });
+  const mail = (kind: OrderEmailInput["kind"], locale: "en" | "ar", overrides: Partial<NonNullable<OrderEmailInput["policy"]>> = {}) =>
+    orderEmail({ kind, locale, storeName: "Mimora", orderNumber: "ORD-000042", total: "EGP 210.00", policy: policy(overrides) });
+  const everything = (rendered: ReturnType<typeof orderEmail>) => `${rendered.subject}\n${rendered.text}\n${rendered.html}`;
+
+  it("order-placed states the deposit, that it is paid by InstaPay or Vodafone Cash with the receipt uploaded, and that confirmation follows verification", () => {
+    const en = mail("order-placed", "en").text;
+    expect(en).toContain("EGP 105.00");
+    expect(en).toMatch(/InstaPay or Vodafone Cash/);
+    expect(en).toMatch(/upload the receipt from your order page/);
+    expect(en).toMatch(/confirmed only after we verify the payment/);
+    expect(en).toMatch(/remaining balance \(EGP 105.00\) is to be transferred before shipping/);
+    const ar = mail("order-placed", "ar").text;
+    for (const term of ["العربون", "إنستاباي", "فودافون كاش", "EGP 105.00", "المبلغ المتبقي"]) expect(ar).toContain(term);
+    expect(ar).toMatch(/التحقق من الدفع/);
+  });
+
+  it("order-placed omits the balance line when the deposit already covers the whole total", () => {
+    expect(mail("order-placed", "en", { balanceAfterDeposit: undefined }).text).not.toMatch(/remaining balance/);
+  });
+
+  it("payment-verified (deposit met, balance left): amount verified now, total received, balance before shipping — never 'paid in full'", () => {
+    const rendered = mail("payment-verified", "en", { amountVerifiedNow: "EGP 105.00", amountReceived: "EGP 105.00", depositMet: true, depositOutstanding: "EGP 0.00", remainingBalance: "EGP 105.00" });
+    expect(rendered.text).toContain("EGP 105.00 of your payment");
+    expect(rendered.text).toMatch(/Total received so far: EGP 105.00/);
+    expect(rendered.text).toMatch(/The deposit is met\. The remaining balance of EGP 105\.00 is to be transferred before shipping/);
+    expect(everything(rendered)).not.toMatch(/paid in full/i);
+    const ar = mail("payment-verified", "ar", { amountVerifiedNow: "EGP 105.00", amountReceived: "EGP 105.00", depositMet: true, remainingBalance: "EGP 105.00" }).text;
+    for (const term of ["المبلغ المستلم", "العربون", "المبلغ المتبقي", "قبل الشحن"]) expect(ar).toContain(term);
+  });
+
+  it("payment-verified (deposit not met): says how much of the deposit is still outstanding", () => {
+    const rendered = mail("payment-verified", "en", { amountVerifiedNow: "EGP 50.00", amountReceived: "EGP 50.00", depositOutstanding: "EGP 55.00", remainingBalance: "EGP 160.00" });
+    expect(rendered.text).toMatch(/required deposit is not complete yet — EGP 55\.00 is still outstanding/);
+    expect(everything(rendered)).not.toMatch(/paid in full/i);
+    expect(mail("payment-verified", "ar", { amountReceived: "EGP 50.00", depositOutstanding: "EGP 55.00" }).text).toContain("لم يكتمل العربون");
+  });
+
+  it("payment-verified says 'paid in full' only when nothing remains", () => {
+    const rendered = mail("payment-verified", "en", { amountReceived: "EGP 210.00", depositMet: true, depositOutstanding: "EGP 0.00", remainingBalance: "EGP 0.00", paidInFull: true });
+    expect(rendered.text).toMatch(/paid in full/i);
+    expect(mail("payment-verified", "ar", { depositMet: true, remainingBalance: "EGP 0.00", paidInFull: true }).text).toContain("بالكامل");
+  });
+
+  it("order-confirmed says the deposit was verified and, when a balance remains, that it is to be transferred before shipping", () => {
+    const en = mail("order-confirmed", "en", { amountReceived: "EGP 105.00", depositMet: true, remainingBalance: "EGP 105.00" }).text;
+    expect(en).toMatch(/verified your deposit/);
+    expect(en).toMatch(/remaining balance of EGP 105\.00 is to be transferred before shipping/);
+    expect(mail("order-confirmed", "en", { paidInFull: true, remainingBalance: "EGP 0.00" }).text).not.toMatch(/remaining balance/);
+    expect(mail("order-confirmed", "ar", { remainingBalance: "EGP 105.00" }).text).toContain("المبلغ المتبقي");
+  });
+
+  it("no message for a stamped order mentions cash or COD", () => {
+    for (const kind of ORDER_EMAIL_KINDS) {
+      for (const locale of ["en", "ar"] as const) {
+        const text = everything(mail(kind, locale, { depositMet: true }));
+        expect(text, `${kind}/${locale}`).not.toMatch(/\bCOD\b|cash on delivery|pay(ment)? in cash|collect payment|pay on delivery|الدفع عند الاستلام|نقدًا/i);
+      }
+    }
+  });
+
+  it("LEGACY: with no policy, every message renders exactly as before", () => {
+    const base = { locale: "en" as const, storeName: "Mimora", orderNumber: "ORD-000042", total: "EGP 210.00" };
+    expect(orderEmail({ ...base, kind: "order-placed" }).text).toContain("We have received order ORD-000042 (EGP 210.00). We will keep you posted");
+    expect(orderEmail({ ...base, kind: "order-confirmed" }).text).toContain("We have confirmed order ORD-000042 and are getting it ready.");
+    expect(orderEmail({ ...base, kind: "payment-verified" }).text).toContain("We have verified your payment for order ORD-000042. Thank you.");
+    expect(orderEmail({ ...base, kind: "payment-verified" }).text).not.toMatch(/deposit/i);
+  });
+});

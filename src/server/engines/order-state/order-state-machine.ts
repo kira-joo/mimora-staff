@@ -1,5 +1,7 @@
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
+import type { Money } from "@kira-joo/toolkit-common";
 import type { OrderTimelineEventType } from "../../commerce/order.schema";
+import { depositShortfallMessage } from "../payment-policy/payment-policy";
 import type { FulfilmentMode, OrderStatus, PaymentStatus } from "./order-state.types";
 
 /**
@@ -132,9 +134,26 @@ const PAYMENT_SETTLED_STATUSES: readonly PaymentStatus[] = ["NOT_REQUIRED", "VER
  * map says which fulfilment edges exist and this says when a hand-over edge
  * may be taken. Cancellation and the pre-hand-over steps are never gated.
  */
-export function paymentAllowsTransition(to: OrderStatus, paymentStatus: PaymentStatus): boolean {
+export function paymentAllowsTransition(to: OrderStatus, paymentStatus: PaymentStatus, policy?: { depositMet: boolean }): boolean {
+  if (policy) return policyPaymentGate(to, paymentStatus, policy.depositMet) === undefined;
   if (!PAYMENT_GATED_STATUSES.includes(to)) return true;
   return PAYMENT_SETTLED_STATUSES.includes(paymentStatus);
+}
+
+/**
+ * The rule for an order placed under the deposit policy; `undefined` means the transition is allowed, otherwise the
+ * reason it is not. CONFIRMED needs the deposit verified. A hand-over needs nothing more than money not having been
+ * refunded away — the remaining balance is the customer's to transfer before shipping, never a gate on staff. A
+ * refunded order is never confirmed or handed over. Cancelling and every other step are never gated.
+ */
+function policyPaymentGate(to: OrderStatus, paymentStatus: PaymentStatus, depositMet: boolean): string | undefined {
+  if (to === "CONFIRMED") {
+    if (paymentStatus === "REFUNDED") return "Payment was refunded — this order cannot be confirmed.";
+    if (!depositMet) return "The required deposit has not been verified.";
+    return undefined;
+  }
+  if (PAYMENT_GATED_STATUSES.includes(to) && paymentStatus === "REFUNDED") return "Payment was refunded — this order cannot be handed over.";
+  return undefined;
 }
 
 export interface TransitionContext {
@@ -143,6 +162,12 @@ export interface TransitionContext {
   mode: FulfilmentMode;
   /** The order's current `payment.status`. Required so no caller can validate a transition without the payment rule. */
   paymentStatus: PaymentStatus;
+  /**
+   * Present exactly when the order was placed under the deposit policy (`payment.policy` is stamped): the deposit
+   * snapshot and the verified money, which decide whether it may be confirmed. Absent for a legacy order, which is
+   * then judged by `paymentStatus` alone, exactly as before.
+   */
+  policy?: { depositRequired: Money; amountReceived: Money };
   reason?: string;
 }
 
@@ -182,7 +207,7 @@ function isStatusValidForMode(status: OrderStatus, mode: FulfilmentMode): boolea
  * them believing their action landed.
  */
 export function assertTransition(context: TransitionContext): void {
-  const { from, to, mode, paymentStatus, reason } = context;
+  const { from, to, mode, paymentStatus, policy, reason } = context;
 
   if (from === to) {
     throw new ConflictError(`This order is already ${from}.`);
@@ -200,7 +225,11 @@ export function assertTransition(context: TransitionContext): void {
     throw new ConflictError(`${to} does not apply to a ${mode} order.`);
   }
 
-  if (!paymentAllowsTransition(to, paymentStatus)) {
+  if (policy) {
+    const depositMet = policy.amountReceived.greaterThanOrEqualTo(policy.depositRequired);
+    const refusal = policyPaymentGate(to, paymentStatus, depositMet);
+    if (refusal) throw new ConflictError(to === "CONFIRMED" && paymentStatus !== "REFUNDED" ? depositShortfallMessage(policy.depositRequired, policy.amountReceived) : refusal);
+  } else if (!paymentAllowsTransition(to, paymentStatus)) {
     throw new ConflictError("Payment has not been verified — verify the receipt before shipping.");
   }
 
@@ -271,18 +300,38 @@ const ALLOWED_PAYMENT_TRANSITIONS: Readonly<Record<PaymentStatus, readonly Payme
   REJECTED: ["AWAITING_PAYMENT", "SUBMITTED"],
   VERIFIED: ["REFUNDED"],
   REFUNDED: [],
+  // Deposit-policy orders only — see ALLOWED_POLICY_PAYMENT_TRANSITIONS. No legacy edge reaches or leaves it.
+  PARTIALLY_PAID: [],
 };
 
-export function canTransitionPayment(from: PaymentStatus, to: PaymentStatus): boolean {
-  return ALLOWED_PAYMENT_TRANSITIONS[from].includes(to);
+/**
+ * The edges of an order placed under the deposit policy. Separate from the legacy map above so that map — and every
+ * legacy order's behaviour — is untouched. The status of such an order is mostly RECOMPUTED from the verified money
+ * (`policyPaymentStatus`); this map is the guard on the edges a single action can take.
+ *
+ * A fully paid order (VERIFIED) accepts no further proof — the only way back to a payable state is an edit that
+ * raises the total, which recomputes it to PARTIALLY_PAID.
+ */
+const ALLOWED_POLICY_PAYMENT_TRANSITIONS: Readonly<Record<PaymentStatus, readonly PaymentStatus[]>> = {
+  NOT_REQUIRED: [],
+  AWAITING_PAYMENT: ["SUBMITTED"],
+  SUBMITTED: ["PARTIALLY_PAID", "VERIFIED", "REJECTED"],
+  PARTIALLY_PAID: ["SUBMITTED", "VERIFIED", "REFUNDED"],
+  REJECTED: ["SUBMITTED"],
+  VERIFIED: ["PARTIALLY_PAID", "REFUNDED"],
+  REFUNDED: [],
+};
+
+export function canTransitionPayment(from: PaymentStatus, to: PaymentStatus, policy = false): boolean {
+  return (policy ? ALLOWED_POLICY_PAYMENT_TRANSITIONS : ALLOWED_PAYMENT_TRANSITIONS)[from].includes(to);
 }
 
-export function assertPaymentTransition(from: PaymentStatus, to: PaymentStatus, reason?: string): void {
+export function assertPaymentTransition(from: PaymentStatus, to: PaymentStatus, reason?: string, policy = false): void {
   if (from === to) {
     throw new ConflictError(`Payment is already ${from}.`);
   }
 
-  if (!canTransitionPayment(from, to)) {
+  if (!canTransitionPayment(from, to, policy)) {
     throw new ConflictError(`Payment cannot move from ${from} to ${to}.`);
   }
 
@@ -318,6 +367,7 @@ export function timelineEventForStatus(status: OrderStatus): OrderTimelineEventT
 export function timelineEventForPaymentStatus(status: PaymentStatus): OrderTimelineEventType | undefined {
   const map: Partial<Record<PaymentStatus, OrderTimelineEventType>> = {
     SUBMITTED: "PAYMENT_SUBMITTED",
+    PARTIALLY_PAID: "PAYMENT_VERIFIED",
     VERIFIED: "PAYMENT_VERIFIED",
     REJECTED: "PAYMENT_REJECTED",
     REFUNDED: "PAYMENT_REFUNDED",

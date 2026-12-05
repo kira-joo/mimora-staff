@@ -14,6 +14,9 @@ import type { OrderStatus } from "../../engines/order-state/order-state.types";
  */
 const SWEEPABLE_STATUSES: readonly OrderStatus[] = ["PLACED", "CONFIRMED"];
 
+/** Matches an order with no verified money: `amountReceived` absent (legacy), or not above zero. */
+const NO_VERIFIED_MONEY = { $not: { $gt: 0 } };
+
 /** One sweep never handles more than this many orders per payment method; the next run picks up the rest. */
 const BATCH_PER_METHOD = 200;
 
@@ -40,6 +43,9 @@ export interface ExpireUnpaidOrdersResult {
  *   arrives mid-sweep is skipped, not cancelled.
  * - **`now` is a parameter**, so the boundary is testable and a sweep is reproducible.
  *
+ * **An order that has received any verified money is never swept** (`payment.amountReceived > 0`), whatever its status:
+ * cancelling it from a timer would strand the customer's money.
+ *
  * Called by `POST /api/admin/orders/expire-unpaid`, the Orders page's "Cancel unpaid orders" action. Nothing runs it
  * on a schedule. The expiry never refunds anything: an order awaiting payment has no money to return.
  */
@@ -56,6 +62,8 @@ export async function expireUnpaidOrders(now: Date): Promise<ExpireUnpaidOrdersR
       where: {
         "payment.method": method.method,
         "payment.status": "AWAITING_PAYMENT",
+        // Never an order that has any verified money (a deposit-policy order): `$not $gt 0` also matches an absent field, so legacy orders are unaffected.
+        "payment.amountReceived": NO_VERIFIED_MONEY,
         status: { $in: [...SWEEPABLE_STATUSES] },
         placedAt: { $lt: unpaidExpiryCutoff(now, minutes) },
       },
@@ -70,7 +78,7 @@ export async function expireUnpaidOrders(now: Date): Promise<ExpireUnpaidOrdersR
           assertTransition({ from: order.status, to: "CANCELLED", mode: order.fulfilment.mode, paymentStatus: "AWAITING_PAYMENT", reason });
 
           const cancelled = await orderRepository.updateAtomic(
-            { _id: order._id, status: order.status, "payment.status": "AWAITING_PAYMENT" },
+            { _id: order._id, status: order.status, "payment.status": "AWAITING_PAYMENT", "payment.amountReceived": NO_VERIFIED_MONEY },
             { $set: { status: "CANCELLED" } },
             { skipThrowError: true }
           );

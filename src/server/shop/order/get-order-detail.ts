@@ -1,5 +1,6 @@
 import { readOrderLines } from "../../commerce/read-order-lines";
-import { fulfilmentSettingsRepository, variantRepository } from "../../core/repositories";
+import { SortOrder } from "@kira-joo/toolkit-common";
+import { fulfilmentSettingsRepository, paymentProofRepository, variantRepository } from "../../core/repositories";
 import { canCustomerCancel } from "../../engines/order-state/order-state-machine";
 import { orderOwnerFilter, type OrderOwner } from "./order-access";
 import { buildPaymentView } from "./payment-view";
@@ -38,6 +39,11 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
   const fulfilmentSettings = await fulfilmentSettingsRepository.findOne({ where: {}, skipThrowError: true });
   const cancelWindowMinutes = fulfilmentSettings?.customerCancelWindowMinutes ?? 30;
 
+  // A stamped order shows its proof history (amounts only — never the receipt); a legacy order shows none.
+  const proofs = order.payment.policy
+    ? await paymentProofRepository.findAll({ where: { orderId: order._id }, sort: { field: "submittedAt", order: SortOrder.ASC } })
+    : [];
+
   const canCancel = canCustomerCancel(order.status, order.placedAt, now, cancelWindowMinutes, order.customerCancelUntil);
 
   return {
@@ -73,7 +79,7 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
       addressSnapshot: order.fulfilment.addressSnapshot,
       pickupLocationSnapshot: order.fulfilment.pickupLocationSnapshot,
     },
-    payment: buildPaymentView(order.payment),
+    payment: buildPaymentView(order.payment, order.total, proofs),
     ...(order.notes ? { notes: order.notes } : {}),
     ...(order.tracking ? { tracking: { carrierName: order.tracking.carrierName, trackingNumber: order.tracking.trackingNumber, url: order.tracking.url } } : {}),
     ...(order.invoiceNumber ? { invoiceNumber: order.invoiceNumber } : {}),

@@ -9,8 +9,9 @@ const get = createGetRoute({
   handler: async ({ params }) => ({ url: await getGuestOrderLink(params.id) }),
 });
 
-export async function GET(...args: Parameters<typeof get>) {
+// `export const` (not a function declaration) so the admin route-coverage test recognises the handler.
+export const GET = async (...args: Parameters<typeof get>) => {
   const response = await get(...args);
   response.headers.set("Cache-Control", "private, no-store");
   return response;
-}
+};

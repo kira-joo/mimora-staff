@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { OrderPaymentProof } from "src/api/orders.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { PaymentStatusSignal } from "src/features/status/status-signal";
+import { proofAmountsLine } from "./deposit-display";
 
 /**
  * Every receipt the customer submitted for this order, newest first — and they stay viewable after the payment is
@@ -29,6 +30,7 @@ function ProofRow({ orderNumber, proof, latest }: { orderNumber: string; proof: 
   const format = useStoreFormat();
   const [previewFailed, setPreviewFailed] = useState(false);
   const isImage = proof.mimeType.startsWith("image/");
+  const amounts = proofAmountsLine(proof, format.money);
 
   return (
     <>
@@ -36,6 +38,9 @@ function ProofRow({ orderNumber, proof, latest }: { orderNumber: string; proof: 
         <PaymentStatusSignal status={proof.status} />
         <span className="text-[13px] text-[var(--st-ink-muted)]">{format.dateTime(proof.submittedAt)}</span>
       </div>
+
+      {/* Deposit-policy orders only: the claim and what staff verified. Absent on a legacy proof, so nothing renders. */}
+      {amounts ? <p className="st-figure text-[13px]">{amounts}</p> : null}
 
       {proof.signedUrl ? (
         <a href={proof.signedUrl} target="_blank" rel="noopener noreferrer" className="block border border-[var(--st-line)] bg-[var(--st-canvas)]">

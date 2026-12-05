@@ -103,6 +103,8 @@ export interface PlacedOrderResult {
   total: Money;
   status: string;
   paymentStatus: string;
+  /** The deposit snapshotted onto the order (`Order.payment.depositRequired`). */
+  depositRequired: Money;
   /** Allocated inside the placement transaction — see `invoices/allocate-invoice-number.ts`. */
   invoiceNumber: string;
 }

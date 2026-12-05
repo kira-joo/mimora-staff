@@ -4,7 +4,7 @@ import { getApiErrorStatusCode, useRequesterQuery } from "@kira-joo/frontend-too
 import { getPackingSlipEndpoint } from "src/api/orders.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
-import { paymentMethodLabel } from "src/features/status/status-vocabulary";
+import { packingSlipPaymentLine } from "./payment-lines";
 import { PrintMessage, PrintSheet } from "./print-sheet";
 
 const HEADING = { fontSize: "9pt", textTransform: "uppercase", letterSpacing: "0.06em", margin: "0 0 4pt" } as const;
@@ -16,7 +16,7 @@ export function PackingSlipPage({ orderId }: { orderId: string }) {
   if (query.isLoading) return <PrintMessage title="Packing slip">Loading the packing slip…</PrintMessage>;
   if (query.isError || !query.data) return <PrintMessage title="Packing slip">{getApiErrorStatusCode(query.error) === 404 ? "This order does not exist." : "The packing slip could not be loaded."}</PrintMessage>;
   const slip = query.data;
-  const cod = slip.paymentMethod === "COD";
+  const paymentLine = packingSlipPaymentLine(slip.paymentMethod);
 
   return (
     <PrintSheet backHref={AppRoute.ORDER(orderId)} backLabel="Order">
@@ -87,7 +87,7 @@ export function PackingSlipPage({ orderId }: { orderId: string }) {
             ) : null}
           </p>
           {/* The method, never an amount: a courier carrying cash on delivery must know to collect. */}
-          <p style={{ margin: "8pt 0 0", fontWeight: cod ? 600 : 400 }}>{cod ? "Collect payment on delivery" : `Payment: ${paymentMethodLabel(slip.paymentMethod)}`}</p>
+          <p style={{ margin: "8pt 0 0", fontWeight: paymentLine.emphasis ? 600 : 400 }}>{paymentLine.text}</p>
         </div>
       </section>
 

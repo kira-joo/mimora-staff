@@ -13,6 +13,8 @@ import { ShipOrderDialog, type TrackingChoice } from "./tracking-dialogs";
 import { CustomPermission } from "src/common/authorization/authorization-registry";
 import { nextStatuses, paymentAllowsTransition } from "src/server/engines/order-state/order-state-machine";
 import { ORDER_STATUS } from "src/features/status/status-vocabulary";
+import { useStoreFormat } from "src/common/format/store-format";
+import { confirmGateNote, depositFieldsOf } from "src/features/payments/deposit-display";
 
 const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
   CONFIRMED: "Confirm order",
@@ -36,6 +38,7 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
  */
 export function OrderActions({ order, onChanged }: { order: OrderDetail; onChanged: () => void }) {
   const can = usePermission();
+  const { money } = useStoreFormat();
   const { confirm } = useConfirm();
   const { openDialog } = useDialog();
   const [pending, setPending] = useState<OrderStatus | null>(null);
@@ -49,7 +52,13 @@ export function OrderActions({ order, onChanged }: { order: OrderDetail; onChang
 
   // The server refuses these too (same engine rule); this only says why up front.
   const advanceOptions = options.filter((to): to is Exclude<OrderStatus, "PLACED" | "CANCELLED"> => to !== "CANCELLED" && to !== "PLACED");
-  const paymentBlocked = advanceOptions.some((to) => !paymentAllowsTransition(to, order.payment.status));
+  // A deposit-policy order is gated on its deposit (Confirm) and on a refund — never on the remaining balance.
+  const deposit = depositFieldsOf(order.payment);
+  const gate = deposit ? { depositMet: deposit.depositMet } : undefined;
+  const paymentBlocked = advanceOptions.some((to) => !paymentAllowsTransition(to, order.payment.status, gate));
+  const blockedMessage = deposit
+    ? (confirmGateNote(deposit, money) ?? "Payment was refunded — this order cannot be confirmed or handed over.")
+    : "Payment has not been verified — verify the receipt before shipping or handing over this order.";
 
   async function transition(to: Exclude<OrderStatus, "PLACED">, reason?: string, tracking?: TrackingChoice) {
     setPending(to);
@@ -92,11 +101,15 @@ export function OrderActions({ order, onChanged }: { order: OrderDetail; onChang
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {advanceOptions.map((to) => {
-          const blocked = !paymentAllowsTransition(to, order.payment.status);
+          const blocked = !paymentAllowsTransition(to, order.payment.status, gate);
+          // The server decides. A deposit-policy Confirm that looks blocked can still be attempted — the data on screen may be
+          // stale (the deposit verified a moment ago in another tab) — and its 409 message is shown as the reason. A legacy
+          // order keeps the old behaviour: a blocked step is inert.
+          const attemptable = blocked && deposit !== undefined && to === "CONFIRMED";
           return (
             <CustomButton
               key={to}
-              onClick={blocked ? undefined : () => advance(to)}
+              onClick={blocked ? (attemptable ? () => transition(to) : undefined) : () => advance(to)}
               loading={pending === to}
               disabled={pending !== null}
               aria-disabled={blocked || undefined}
@@ -115,7 +128,7 @@ export function OrderActions({ order, onChanged }: { order: OrderDetail; onChang
       </div>
       {paymentBlocked ? (
         <p id={blockedId} className="text-sm text-[var(--st-status-pending)]">
-          Payment has not been verified — verify the receipt before shipping or handing over this order.
+          {blockedMessage}
         </p>
       ) : null}
     </div>

@@ -5,6 +5,7 @@ import { getInvoiceEndpoint, type InvoiceDocument } from "src/api/orders.endpoin
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
 import { paymentMethodLabel, PAYMENT_STATUS } from "src/features/status/status-vocabulary";
+import { invoiceDepositRows } from "./payment-lines";
 import { PrintMessage, PrintSheet } from "./print-sheet";
 
 /** The printable invoice. Everything on it is the order's own snapshot — see the server's `buildInvoiceView`. */
@@ -27,6 +28,7 @@ export function InvoiceBody({ invoice }: { invoice: InvoiceDocument }) {
   const format = useStoreFormat();
   const voided = invoice.status === "VOID";
   const taxLabel = `Tax (${invoice.tax.rate}%)`;
+  const depositRows = invoiceDepositRows(invoice.payment);
 
   return (
     <>
@@ -224,6 +226,19 @@ export function InvoiceBody({ invoice }: { invoice: InvoiceDocument }) {
         <p style={{ margin: 0 }}>
           {paymentMethodLabel(invoice.payment.method)} · {PAYMENT_STATUS[invoice.payment.status]?.label ?? invoice.payment.status}
         </p>
+        {/* A deposit-policy invoice also states the deposit, what staff verified and what is still to pay. */}
+        {depositRows.length > 0 ? (
+          <dl style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "3pt 24pt", maxWidth: "260pt", marginTop: "6pt" }}>
+            {depositRows.map((row) => (
+              <div key={row.label} style={{ display: "contents" }}>
+                <dt>{row.label}</dt>
+                <dd className="num" style={{ margin: 0 }}>
+                  {format.money(row.amount)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
       </section>
 
       {invoice.refunds.entries.length > 0 ? (

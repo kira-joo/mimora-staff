@@ -27,8 +27,12 @@ export type OrderStatus =
  * a provider callback," `SUBMITTED` covers "proof uploaded OR provider
  * webhook received, pending reconciliation." No new state is needed when a
  * real provider integration is added.
+ *
+ * `PARTIALLY_PAID` exists only on orders placed under the deposit policy
+ * (`engines/payment-policy`): staff have verified some money, but less than the order total. A legacy
+ * (unstamped) order never enters it.
  */
-export type PaymentStatus = "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "VERIFIED" | "REJECTED" | "REFUNDED";
+export type PaymentStatus = "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "PARTIALLY_PAID" | "VERIFIED" | "REJECTED" | "REFUNDED";
 
 /** Mirrors `OrderSchema.fulfilment.mode` exactly. */
 export type FulfilmentMode = "DELIVERY" | "PICKUP";

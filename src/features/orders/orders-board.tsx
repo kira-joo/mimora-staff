@@ -224,7 +224,7 @@ function Card({ card, onChanged, announce }: { card: BoardCard; onChanged: () =>
           ))}
           {steps.some((step) => step.blocked) ? (
             <p id={`blocked-${card._id}`} className="text-[13px] text-[var(--st-status-pending)]">
-              Verify the payment first.
+              {card.depositPolicy ? "Verify the deposit first." : "Verify the payment first."}
             </p>
           ) : null}
         </div>

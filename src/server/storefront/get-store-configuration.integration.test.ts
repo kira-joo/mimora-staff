@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { connectToDatabase } from "../core/db/connect";
 import { FulfilmentSettingsModel } from "../fulfilment/fulfilment-settings.schema";
 import { OperatingHoursModel } from "../fulfilment/operating-hours.schema";
+import { isCheckoutMethod } from "../engines/payment-policy/checkout-method";
 import { PaymentSettingsModel } from "../fulfilment/payment-settings.schema";
 import { getFulfilmentSettings } from "./get-fulfilment-settings";
 import { getOperatingHours } from "./get-operating-hours";
@@ -47,24 +48,43 @@ describe("getPaymentMethods — display fields only", () => {
     expect(await getPaymentMethods()).toEqual([]);
   });
 
-  it("excludes disabled methods entirely, and sorts by order", async () => {
+  it("lists only what a new order can be placed with — enabled INSTAPAY / VODAFONE_CASH that require proof — sorted by order", async () => {
     await PaymentSettingsModel.create({
       methods: [
-        { method: "COD", enabled: true, order: 1, requiresProof: false, requiresProviderIntegration: false },
-        { method: "WALLET_TRANSFER", enabled: false, order: 0, requiresProof: true, requiresProviderIntegration: false },
-        { method: "INSTAPAY_TRANSFER", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { handle: "01000000000" } },
+        { method: "VODAFONE_CASH", enabled: true, order: 1, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01012345678" } },
+        { method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { handle: "01000000000" } },
+        // Every one of these is configured, and every one is left out:
+        { method: "COD", enabled: true, order: 2, requiresProof: false, requiresProviderIntegration: false },
+        { method: "COD", enabled: true, order: 3, requiresProof: true, requiresProviderIntegration: false, destination: { number: "1" } },
+        { method: "WALLET_TRANSFER", enabled: true, order: 4, requiresProof: true, requiresProviderIntegration: false, destination: { number: "1" } },
+        { method: "INSTAPAY", enabled: false, order: 5, requiresProof: true, requiresProviderIntegration: false, destination: { number: "1" } },
+        { method: "VODAFONE_CASH", enabled: true, order: 6, requiresProof: false, requiresProviderIntegration: false, destination: { number: "1" } },
+        { method: "VODAFONE_CASH", enabled: true, order: 7, requiresProof: true, requiresProviderIntegration: true, destination: { number: "1" } },
       ],
     });
 
     const methods = await getPaymentMethods();
-    expect(methods.map((m) => m.method)).toEqual(["INSTAPAY_TRANSFER", "COD"]); // order 0 before 1; WALLET_TRANSFER (disabled) excluded
+    expect(methods.map((m) => m.method)).toEqual(["INSTAPAY", "VODAFONE_CASH"]);
+    expect(methods.map((m) => m.order)).toEqual([0, 1]);
+  });
+
+  it("agrees with placement: every listed method passes the same predicate placement uses", async () => {
+    await PaymentSettingsModel.create({
+      methods: [
+        { method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "1" } },
+        { method: "COD", enabled: true, order: 1, requiresProof: false, requiresProviderIntegration: false },
+      ],
+    });
+    const settings = await PaymentSettingsModel.findOne({}).lean();
+    const listed = (await getPaymentMethods()).map((m) => m.method);
+    expect(listed).toEqual(settings!.methods.filter((row) => isCheckoutMethod(row)).map((row) => row.method));
   });
 
   it("strips internal-only fields — requiresProviderIntegration/autoCancelMinutes/verificationWindowMinutes never leave this function", async () => {
     await PaymentSettingsModel.create({
       methods: [
         {
-          method: "INSTAPAY_TRANSFER",
+          method: "INSTAPAY",
           enabled: true,
           order: 0,
           requiresProof: true,
@@ -78,7 +98,7 @@ describe("getPaymentMethods — display fields only", () => {
 
     const [method] = await getPaymentMethods();
     expect(method).toEqual({
-      method: "INSTAPAY_TRANSFER",
+      method: "INSTAPAY",
       order: 0,
       instructions: undefined,
       destination: { handle: "01000000000" },

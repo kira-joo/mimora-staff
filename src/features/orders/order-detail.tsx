@@ -16,6 +16,8 @@ import { OrderLineItem } from "./order-line-item";
 import { TrackingPanel } from "./tracking-panel";
 import { OrderPaymentActions } from "src/features/payments/order-payment-actions";
 import { PaymentProofs } from "src/features/payments/payment-proofs";
+import { DepositPanel } from "src/features/payments/deposit-panel";
+import { depositFieldsOf } from "src/features/payments/deposit-display";
 import { timelineActorLabel, timelineEventLabel } from "./timeline-labels";
 
 /**
@@ -35,6 +37,7 @@ export function OrderDetailView({ id }: { id: string }) {
 function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () => void }) {
   const format = useStoreFormat();
   const tone = TONE_VAR[ORDER_STATUS[order.status]?.tone ?? "neutral"];
+  const deposit = depositFieldsOf(order.payment);
 
   return (
     <PageShell
@@ -59,6 +62,11 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
         <Field label="Total">
           <span className="st-figure font-semibold">{format.money(order.total)}</span>
         </Field>
+        {deposit ? (
+          <Field label="Received">
+            <span className="st-figure font-semibold">{format.money(deposit.amountReceived)}</span>
+          </Field>
+        ) : null}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -197,6 +205,7 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
           </Panel>
           <TrackingPanel order={order} onChanged={onChanged} />
           <Panel title="Payment">
+            <DepositPanel order={order} />
             <dl className="flex flex-col gap-2">
               <Row label="Method">{paymentMethodLabel(order.payment.method)}</Row>
               {order.payment.destinationSnapshot?.accountName ? (

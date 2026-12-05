@@ -118,8 +118,8 @@ function baseInput(cartId: mongoose.Types.ObjectId, overrides: Partial<PlaceOrde
       },
       zoneName: "cairo",
     },
-    paymentMethod: "COD",
-    requiresPaymentProof: false,
+    paymentMethod: "INSTAPAY",
+    requiresPaymentProof: true,
     requiresProviderIntegration: false,
     now: new Date(2026, 7, 28, 10, 0),
     tax: NO_TAX,
@@ -139,7 +139,7 @@ describe("placing an order", () => {
     expect(result.subtotal.toFixed(2)).toBe("200.00"); // 100.00 × 2
     expect(result.total.toFixed(2)).toBe("220.00"); // + 20.00 shipping, no tax
     expect(result.status).toBe("PLACED");
-    expect(result.paymentStatus).toBe("NOT_REQUIRED");
+    expect(result.paymentStatus).toBe("AWAITING_PAYMENT");
 
     const lines = sanitizeLeanResult(await OrderLineModel.find({ orderId: result.orderId }).lean());
     expect(lines).toHaveLength(1);
@@ -544,5 +544,63 @@ describe("gift box & wrapping", () => {
     const result = await placeOrder(baseInput(cart._id, { giftWrap: ON }));
     const stored = await mongoose.connection.collection("orders").findOne({ _id: result.orderId });
     expect(stored?.giftWrap).toEqual({ fee: 50 });
+  });
+});
+
+describe("payment policy — the engine stamps the deposit and refuses what the policy forbids", () => {
+  const typeOf = async (orderId: mongoose.Types.ObjectId, path: string) =>
+    (await mongoose.connection.collection("orders").aggregate([{ $match: { _id: orderId } }, { $project: { t: { $type: "$" + path } } }]).toArray())[0]?.t;
+  const stored = (orderId: mongoose.Types.ObjectId) => mongoose.connection.collection("orders").findOne({ _id: orderId });
+
+  it("stamps policy, depositRequired and amountReceived 0 — the deposit is half of the FINAL total rounded up to a multiple of 5, stored as BSON Double", async () => {
+    const { cart } = await seed({ price: "100.00" }); // 2 × 100 + 20 shipping = 220 → 110
+    const result = await placeOrder(baseInput(cart._id));
+    expect(result.total.toFixed(2)).toBe("220.00");
+    expect(result.depositRequired.toFixed(2)).toBe("110.00");
+    const order = await stored(result.orderId);
+    expect(order?.payment).toMatchObject({ method: "INSTAPAY", status: "AWAITING_PAYMENT", policy: "DEPOSIT_50_V1", depositRequired: 110, amountReceived: 0 });
+    expect(await typeOf(result.orderId, "payment.depositRequired")).toBe("double");
+    expect(await typeOf(result.orderId, "payment.amountReceived")).toBe("double");
+  });
+
+  it("is computed from the stored total: shipping, gift wrap, tax when ADDED, and the discount all count", async () => {
+    const { cart, category } = await seed({ price: "100.00" });
+    await CartModel.updateOne({ _id: cart._id }, { $set: { giftWrap: true, appliedPromotionCode: "TEN" } });
+    await PromotionModel.create({ code: "TEN", name: { en: "10", ar: "١٠" }, description: { en: "x", ar: "x" }, type: "PERCENT", value: toMoney("10"), conditions: { categories: [category._id] } });
+    // subtotal 200 − 20 discount = 180; + 20 shipping + 50 gift wrap = 250; tax 14% added on 250 = 35 → 285 → 142.5 → 145.
+    const result = await placeOrder(baseInput(cart._id, { giftWrap: { giftWrapEnabled: true, giftWrapFee: toMoney("50") }, tax: { mode: "ADDED", rate: 14 } }));
+    const order = await stored(result.orderId);
+    expect(result.total.toFixed(2)).toBe("285.00");
+    expect(result.depositRequired.toFixed(2)).toBe("145.00"); // 142.50 → next multiple of 5
+    expect(order?.total).toBe(285);
+    expect(order?.payment.depositRequired).toBe(145);
+    expect(Number(order?.payment.depositRequired) * 2).toBeGreaterThanOrEqual(Number(order?.total));
+    expect(Number(order?.payment.depositRequired) % 5).toBe(0);
+  });
+
+  it("a free-shipping waiver lowers the total and so the deposit", async () => {
+    const { cart } = await seed({ price: "100.00" });
+    await PromotionModel.create({ code: "FREESHIP", name: { en: "f", ar: "ش" }, description: { en: "x", ar: "x" }, type: "FREE_SHIPPING", conditions: {} });
+    await CartModel.updateOne({ _id: cart._id }, { $set: { appliedPromotionCode: "FREESHIP" } });
+    const result = await placeOrder(baseInput(cart._id));
+    expect(result.total.toFixed(2)).toBe("200.00"); // shipping waived
+    expect(result.depositRequired.toFixed(2)).toBe("100.00");
+  });
+
+  it.each([
+    ["COD", { paymentMethod: "COD", requiresPaymentProof: false }],
+    ["COD even if it claims proof", { paymentMethod: "COD", requiresPaymentProof: true }],
+    ["an accepted key that needs no proof", { paymentMethod: "INSTAPAY", requiresPaymentProof: false }],
+    ["a provider-integrated method", { paymentMethod: "VODAFONE_CASH", requiresProviderIntegration: true }],
+    ["an unknown key", { paymentMethod: "WALLET_TRANSFER" }],
+  ])("refuses %s with a 409 field error on paymentMethod — no order, no stock moved, no number consumed", async (_label, overrides) => {
+    const { cart, variant } = await seed({ price: "100.00", stock: 5 });
+    const error = await placeOrder(baseInput(cart._id, overrides as Partial<PlaceOrderInput>)).catch((caught) => caught);
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error.message).toMatch(/cannot be used for a new order/);
+    expect(await OrderModel.countDocuments({})).toBe(0);
+    expect((await VariantModel.findById(variant._id))!.stock).toBe(5);
+    expect(await CartLineModel.countDocuments({ cartId: cart._id })).toBe(1);
+    expect(await OrderSequenceModel.countDocuments({})).toBe(0);
   });
 });

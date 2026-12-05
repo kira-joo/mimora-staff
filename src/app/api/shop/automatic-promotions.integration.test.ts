@@ -44,7 +44,7 @@ beforeEach(async () => {
     defaultDispatchLeadDays: 1, cutoffTime: "14:00", orderMinimum: toMoney("0"), customerCancelWindowMinutes: 30, allowGuestCheckout: true,
     tax: { mode: "INCLUDED", rate: 0 },
   });
-  await PaymentSettingsModel.create({ methods: [{ method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false }] });
+  await PaymentSettingsModel.create({ methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01000000000" } }] });
   await PageModel.create({ slug: "terms", title: { en: "Terms", ar: "الشروط" }, content: { en: "T", ar: "ش" }, published: true, version: 1 });
 });
 afterAll(async () => {
@@ -79,7 +79,7 @@ async function quoteThenPlace(token: string) {
   const placed = await callShopRoute(ordersRoute.POST, "/api/shop/orders", {
     method: "POST",
     headers: { "x-cart-token": token, "Idempotency-Key": `k-${Math.random()}` },
-    body: { paymentMethod: "COD", termsVersionAccepted: 1, guestContact: { name: "Sara", phone: "+201001112223" } },
+    body: { paymentMethod: "INSTAPAY", termsVersionAccepted: 1, guestContact: { name: "Sara", phone: "+201001112223" } },
   });
   expect(quote.status).toBe(201);
   expect(placed.status).toBe(201);
@@ -183,7 +183,7 @@ describe("automatic promotions — quote and placement agree", () => {
       callShopRoute(ordersRoute.POST, "/api/shop/orders", {
         method: "POST",
         headers: { "x-cart-token": token, "Idempotency-Key": `race-${token}-${Math.random()}`, "x-forwarded-for": `10.0.0.${token.slice(1)}` },
-        body: { paymentMethod: "COD", termsVersionAccepted: 1, guestContact: { name: "Sara", phone: "+201001112223" } },
+        body: { paymentMethod: "INSTAPAY", termsVersionAccepted: 1, guestContact: { name: "Sara", phone: "+201001112223" } },
       })
     ));
 

@@ -7,13 +7,13 @@ import { CustomButton, showApiErrorToast, toast } from "@kira-joo/frontend-toolk
 import { useState } from "react";
 import {
   getEditableOrderEndpoint, listOrderEditVariants, previewOrderEditEndpoint, saveOrderEditEndpoint, searchOrderEditProducts,
-  type EditCatalogProduct, type EditableOrder, type OrderEditDraftDto, type OrderEditQuote,
+  type EditCatalogProduct, type EditableOrder, type OrderEditDraftDto, type OrderEditQuote, type SavedOrderEdit,
 } from "src/api/order-edit.endpoints";
 import type { OrderDetail } from "src/api/orders.endpoints";
 import { CustomPermission } from "src/common/authorization/authorization-registry";
 import { useStoreFormat } from "src/common/format/store-format";
 import { usePermission } from "src/features/auth/use-permission";
-import { orderEditLock } from "src/server/admin/orders/edit-order/policy";
+import { editDepositView, stockWillNotMove } from "./edit-order-deposit";
 import { orderEditLabels } from "./edit-order-labels";
 
 const INPUT = "min-h-11 w-full rounded border border-[var(--st-line-strong)] bg-[var(--st-surface)] px-3 py-2";
@@ -28,17 +28,15 @@ export function EditOrderAction({ order, onChanged }: { order: OrderDetail; onCh
   const can = usePermission();
   const { openDialog } = useDialog();
   if (!can(CustomPermission.ORDER_EDIT)) return null;
-  const locked = orderEditLock(order);
   return (
     <div className="flex flex-col items-start gap-1">
-      <CustomButton variant="outline" disabled={Boolean(locked)} onClick={async () => {
+      <CustomButton variant="outline" onClick={async () => {
         const dialog = openDialog<typeof EditOrderDialog, boolean>({ component: EditOrderDialog, props: { orderId: order._id, orderNumber: order.orderNumber } });
         const result = await dialog.result;
         if (result.status === "resolved" && result.value) onChanged();
       }}>
         Edit Order
       </CustomButton>
-      {locked ? <p className="text-sm text-[var(--st-ink-muted)]">{orderEditLabels.en[locked === "PAYMENT_LOCKED" ? "paymentLocked" : "fulfilmentLocked"]}</p> : null}
     </div>
   );
 }
@@ -90,8 +88,9 @@ function EditOrderForm({ orderId, orderNumber, initial, titleId, descriptionId, 
     if (!quote) return;
     setBusy(true);
     try {
-      await requester(saveOrderEditEndpoint, { params: { id: orderId }, body: { ...quote.draft, quoteDigest: quote.value.digest }, headers: { "Idempotency-Key": quote.key } });
-      toast.success(locale === "ar" ? "تم تحديث الطلب" : "Order updated");
+      const saved: SavedOrderEdit = await requester(saveOrderEditEndpoint, { params: { id: orderId }, body: { ...quote.draft, quoteDigest: quote.value.digest }, headers: { "Idempotency-Key": quote.key } });
+      // Shipped, handed-over and cancelled orders change items and totals only — say so rather than imply stock moved.
+      toast.success(stockWillNotMove(initial) && saved.stockAdjusted === false ? t.stockNotAdjustedSaved : locale === "ar" ? "تم تحديث الطلب" : "Order updated");
       resolve(true);
     } catch (error) { showApiErrorToast(error); }
     finally { setBusy(false); }
@@ -104,6 +103,7 @@ function EditOrderForm({ orderId, orderNumber, initial, titleId, descriptionId, 
         <CustomButton onClick={save} disabled={busy || !quote} loading={busy && Boolean(quote)}>{t.save}</CustomButton></>}>
       <div dir={locale === "ar" ? "rtl" : "ltr"} lang={locale} className="min-w-0 space-y-4">
         <CustomButton variant="ghost" onClick={() => setLocale(locale === "ar" ? "en" : "ar")}>{t.language}</CustomButton>
+        {stockWillNotMove(initial) ? <p role="note" className="rounded border border-[var(--st-line-strong)] bg-[var(--st-canvas)] p-3 text-sm">{t.stockNotAdjusted}</p> : null}
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           <legend className="font-semibold">{t.items}</legend>
           <ul className="space-y-2">
@@ -186,6 +186,7 @@ function QuoteSummary({ quote, t, money }: { quote: OrderEditQuote; t: Labels; m
   const variants = new Map([...quote.before.lines, ...quote.lines].map((line) => [line.variantId, line]));
   const before = new Map(quote.before.lines.map((line) => [line.variantId, line]));
   const after = new Map(quote.lines.map((line) => [line.variantId, line]));
+  const deposit = editDepositView(quote.deposit);
   return (
     <section aria-live="polite" className="space-y-3 rounded border border-[var(--st-line)] p-3">
       <h3 className="font-semibold">{t.changes}</h3>
@@ -204,6 +205,27 @@ function QuoteSummary({ quote, t, money }: { quote: OrderEditQuote; t: Labels; m
           <div key={key} className="contents"><dt>{t[key]}</dt><dd className="text-end"><bdi>{money(quote[key])}</bdi></dd></div>
         ))}
       </dl>
+      {deposit ? (
+        <div className="space-y-2 border-t border-[var(--st-line)] pt-3">
+          <h4 className="font-semibold">{t.paymentHeading}</h4>
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            <dt>{t.depositRequired}</dt>
+            <dd className="text-end">{deposit.depositChanged ? <>{t.old} <bdi>{money(deposit.depositBefore)}</bdi> · {t.next} <bdi>{money(deposit.depositAfter)}</bdi></> : <bdi>{money(deposit.depositAfter)}</bdi>}</dd>
+            <dt>{t.amountReceived}</dt>
+            <dd className="text-end"><bdi>{money(deposit.amountReceived)}</bdi></dd>
+            <dt>{t.depositOutstanding}</dt>
+            <dd className="text-end"><bdi>{money(deposit.depositOutstanding)}</bdi></dd>
+            <dt>{t.remainingBalance}</dt>
+            <dd className="text-end"><bdi>{money(deposit.remainingBalance)}</bdi></dd>
+            {deposit.hasOverpaid ? <><dt className="font-semibold">{t.overpaid}</dt><dd className="text-end font-semibold"><bdi>{money(deposit.overpaid)}</bdi></dd></> : null}
+            <dt>{t.paymentStatus}</dt>
+            <dd className="text-end">{t.paymentStatusNames[deposit.statusTo] ?? deposit.statusTo}</dd>
+          </dl>
+          <p className="text-sm text-[var(--st-ink-muted)]">{t.amountReceivedKept}.</p>
+          {deposit.statusChanged ? <p className="text-sm font-medium">{t.statusWillBecome} {t.paymentStatusNames[deposit.statusTo] ?? deposit.statusTo}.</p> : null}
+          {deposit.hasOverpaid ? <p className="text-sm">{t.overpaidNote}</p> : null}
+        </div>
+      ) : null}
     </section>
   );
 }

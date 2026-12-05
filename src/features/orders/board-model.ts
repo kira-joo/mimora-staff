@@ -8,10 +8,10 @@ type Advance = Exclude<OrderStatus, "PLACED" | "CANCELLED">;
  * order). Which steps exist comes from the order state machine itself, the engine the API enforces with, so the board
  * never offers a move the server would refuse. `blocked` is the payment rule: shown disabled with its reason, not hidden.
  */
-export function advanceStepsFor(card: Pick<BoardCard, "status" | "mode" | "paymentStatus">): Array<{ to: Advance; blocked: boolean }> {
+export function advanceStepsFor(card: Pick<BoardCard, "status" | "mode" | "paymentStatus"> & Partial<Pick<BoardCard, "depositPolicy">>): Array<{ to: Advance; blocked: boolean }> {
   return nextStatuses(card.status, card.mode)
     .filter((to): to is Advance => to !== "CANCELLED" && to !== "PLACED")
-    .map((to) => ({ to, blocked: !paymentAllowsTransition(to, card.paymentStatus) }));
+    .map((to) => ({ to, blocked: !paymentAllowsTransition(to, card.paymentStatus, card.depositPolicy) }));
 }
 
 /** The label on the one-tap button: what happens, in the imperative. */

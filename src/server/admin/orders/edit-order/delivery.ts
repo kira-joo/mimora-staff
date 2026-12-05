@@ -24,7 +24,12 @@ export function currentDeliveryZone(order: OrderSchema, zones: FulfilmentSetup["
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-export async function priceEditFulfilment(order: OrderSchema, address: OrderEditAddressDto | undefined, now: Date, locale: "ar" | "en") {
+/**
+ * `freezeDates`: the order has already left (SHIPPED, IN_TRANSIT, DELIVERED, COLLECTED) or was cancelled. Its promised
+ * dates are history — a zone change then still re-prices the delivery, but never re-dates `dispatchBy` /
+ * `promisedWindow`.
+ */
+export async function priceEditFulfilment(order: OrderSchema, address: OrderEditAddressDto | undefined, now: Date, locale: "ar" | "en", options: { freezeDates?: boolean } = {}) {
   const { settings, zones } = await loadEditFulfilment(order.fulfilment.mode);
   if (!settings) throw new ConflictError("Configure fulfilment before changing order prices or delivery.");
   const old = order.fulfilment;
@@ -71,7 +76,7 @@ export async function priceEditFulfilment(order: OrderSchema, address: OrderEdit
     fulfilment.zone = selectedZone ? resolveLocalized(selectedZone.name, locale) : undefined;
     fulfilment.zoneId = selectedZone?._id;
   }
-  if (zoneChanged) {
+  if (zoneChanged && !options.freezeDates) {
     fulfilment.dispatchBy = shipping.dispatchBy;
     fulfilment.promisedWindow = shipping.promisedWindow;
   }

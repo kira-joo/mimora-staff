@@ -143,14 +143,18 @@ export interface PaymentFormValues {
   methods: PaymentMethodFormValues[];
 }
 
+/**
+ * A new row starts OFF and requiring proof. The payment policy accepts an enabled method only if it requires proof and
+ * has a transfer number or handle, so a row must be filled in and switched on deliberately, never offered by accident.
+ */
 export function emptyPaymentMethod(order: number): PaymentMethodFormValues {
   return {
     method: "",
-    enabled: true,
+    enabled: false,
     order: String(order),
     instructions: { ar: "", en: "" },
     destination: { accountName: "", number: "", handle: "" },
-    requiresProof: false,
+    requiresProof: true,
     requiresProviderIntegration: false,
     autoCancelMinutes: "",
     verificationWindowMinutes: "",
@@ -192,6 +196,20 @@ export function toPaymentMethods(values: PaymentFormValues): PaymentMethod[] {
       autoCancelMinutes: toOptionalWholeNumber(m.autoCancelMinutes),
       verificationWindowMinutes: toOptionalWholeNumber(m.verificationWindowMinutes),
     };
+  });
+}
+
+/**
+ * Server field errors from `PUT /admin/payment-settings` land on the form field of the same path, except two keys the
+ * form has no input for: `methods.<i>.destination` (the rule is "a number or a handle", so it sits on the number input)
+ * and `methods.<i>.requiresProviderIntegration` (carried through, never edited — shown on the row's on/off switch, the
+ * thing that cannot be true while enabled). Everything else — `enabled`, `requiresProof` — passes through unchanged.
+ */
+export function mapPaymentServerErrors<T extends { field: string }>(errors: readonly T[]): T[] {
+  return errors.map((error) => {
+    const match = /^(methods\.\d+)\.(destination|requiresProviderIntegration)$/.exec(error.field);
+    if (!match) return error;
+    return { ...error, field: match[2] === "destination" ? `${match[1]}.destination.number` : `${match[1]}.enabled` };
   });
 }
 

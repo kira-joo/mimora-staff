@@ -5,7 +5,7 @@ import { CustomButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { useActionKeys } from "src/common/feedback/idempotency-key";
 import { runAction } from "src/common/feedback/run-action";
 import { DialogBody, useConfirm, type DialogContentProps } from "@kira-joo/frontend-toolkit-tailwind/dialog";
-import { CustomTextarea } from "@kira-joo/frontend-toolkit-tailwind/inputs";
+import { CustomInput, CustomTextarea } from "@kira-joo/frontend-toolkit-tailwind/inputs";
 import { AnimatePresence, motion } from "motion/react";
 import { ExternalLink, ImageOff } from "lucide-react";
 import Link from "next/link";
@@ -16,6 +16,7 @@ import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
 import { usePermission } from "src/features/auth/use-permission";
 import { paymentMethodLabel, TONE_VAR } from "src/features/status/status-vocabulary";
+import { depositFieldsOf, depositRows, rejectBody, verifyAmountDefault, verifyAmountError, verifyBody } from "./deposit-display";
 import { ageOf } from "./payment-ageing";
 
 export type ReviewOutcome = "verified" | "rejected";
@@ -38,6 +39,11 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
   const [previewFailed, setPreviewFailed] = useState(false);
   const keys = useActionKeys();
   const amount = format.money(item.expectedAmount);
+  // A deposit-policy order is verified for an amount staff confirm, receipt by receipt; a legacy order as a whole.
+  const deposit = depositFieldsOf(item);
+  const pendingProof = deposit ? item.pendingProof : undefined;
+  const [verifiedAmount, setVerifiedAmount] = useState(() => verifyAmountDefault(pendingProof));
+  const [amountError, setAmountError] = useState<string>();
 
   /** Every decision carries an Idempotency-Key — one per action, reused if the same decision is retried. */
   async function run(outcome: ReviewOutcome, fingerprint: unknown, call: (headers: Record<string, string>) => Promise<unknown>) {
@@ -55,6 +61,22 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
   }
 
   async function verify() {
+    if (deposit) {
+      if (!pendingProof) return;
+      const problem = verifyAmountError(verifiedAmount, item.expectedAmount);
+      if (problem) {
+        setAmountError(problem);
+        return;
+      }
+      const body = verifyBody(pendingProof.proofId, verifiedAmount);
+      const confirmed = await confirm({
+        title: `Verify ${format.money(body.amount)}?`,
+        description: `Confirms ${format.money(body.amount)} for ${item.orderNumber} arrived. Only verify once you have seen it in the account.`,
+        confirmLabel: "Verify payment",
+      });
+      if (confirmed) await run("verified", body, (headers) => requester(verifyPaymentEndpoint, { params: { id: item.orderId }, body, headers }));
+      return;
+    }
     const ok = await confirm({
       title: `Verify ${amount}?`,
       description: `Confirms the money for ${item.orderNumber} arrived. Only verify once you have seen it in the account.`,
@@ -68,7 +90,7 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
       setReasonError("Give a reason — the customer sees it.");
       return;
     }
-    await run("rejected", reason.trim(), (headers) => requester(rejectPaymentEndpoint, { params: { id: item.orderId }, body: { reason: reason.trim() }, headers }));
+    await run("rejected", reason.trim(), (headers) => requester(rejectPaymentEndpoint, { params: { id: item.orderId }, body: rejectBody(reason, pendingProof?.proofId), headers }));
   }
 
   return (
@@ -94,7 +116,7 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
             )
           ) : null}
           {can(CustomPermission.PAYMENT_VERIFY) && !rejecting ? (
-            <CustomButton onClick={verify} loading={pending === "verified"} disabled={pending !== null}>
+            <CustomButton onClick={verify} loading={pending === "verified"} disabled={pending !== null || (deposit !== undefined && !pendingProof)}>
               Verify payment
             </CustomButton>
           ) : null}
@@ -102,9 +124,31 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
       }
     >
       <div className="flex flex-col gap-5">
-        <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-2">
-          <dt className="text-[var(--st-ink-muted)]">Expected</dt>
-          <dd className="st-figure text-[16px] font-semibold">{amount}</dd>
+        <dl className="grid grid-cols-[132px_minmax(0,1fr)] gap-x-3 gap-y-2">
+          {deposit ? (
+            <>
+              {depositRows(deposit, item.expectedAmount).map((row) => (
+                <div key={row.key} className="contents">
+                  <dt className={row.emphasis ? "font-semibold" : "text-[var(--st-ink-muted)]"}>{row.label}</dt>
+                  <dd className={"st-figure " + (row.key === "total" || row.emphasis ? "text-[16px] font-semibold" : "")}>{format.money(row.amount)}</dd>
+                </div>
+              ))}
+              {pendingProof?.amountClaimed ? (
+                <>
+                  <dt className="text-[var(--st-ink-muted)]">Customer says</dt>
+                  <dd>
+                    <span className="st-figure">{format.money(pendingProof.amountClaimed)}</span>
+                    <span className="block text-[13px] text-[var(--st-ink-muted)]">A claim only — verify it against the account.</span>
+                  </dd>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <dt className="text-[var(--st-ink-muted)]">Expected</dt>
+              <dd className="st-figure text-[16px] font-semibold">{amount}</dd>
+            </>
+          )}
           {item.destinationSnapshot?.accountName ? (
             <>
               <dt className="text-[var(--st-ink-muted)]">Paid to</dt>
@@ -163,6 +207,24 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
             </div>
           )}
         </section>
+
+        {deposit && can(CustomPermission.PAYMENT_VERIFY) && !rejecting ? (
+          <CustomInput
+            label="Amount verified"
+            required
+            inputMode="decimal"
+            dir="ltr"
+            className="st-figure"
+            description="The amount you saw arrive. Only this counts toward the deposit."
+            disabled={!pendingProof}
+            value={verifiedAmount}
+            error={amountError}
+            onChange={(event) => {
+              setVerifiedAmount(event.target.value);
+              if (amountError) setAmountError(undefined);
+            }}
+          />
+        ) : null}
 
         <AnimatePresence initial={false}>
           {rejecting ? (

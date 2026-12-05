@@ -16,6 +16,7 @@ import {
 import { loadOperatingSchedule } from "../../fulfilment/load-operating-schedule";
 import { storeTimeZone } from "../../core/config/store-timezone";
 import { placeOrder } from "../../engines/order-placement/place-order";
+import { isCheckoutMethod } from "../../engines/payment-policy/checkout-method";
 import type { PlaceOrderInput } from "../../engines/order-placement/place-order.types";
 import type { ShippingZoneConfig } from "../../engines/shipping/shipping.types";
 import { cartFilterForActor } from "../cart/cart-actor-filter";
@@ -159,6 +160,11 @@ export async function placeOrderService(input: PlaceOrderServiceInput): Promise<
   if (!paymentMethodConfig) {
     throw new NotFoundError(`Payment method "${paymentMethod}" is not available.`);
   }
+  // The same predicate the storefront's listing uses: only INSTAPAY / VODAFONE_CASH, proof required, no provider.
+  // COD is refused even where its row is switched on; a method that needs no proof would create an order nobody verifies.
+  if (!isCheckoutMethod(paymentMethodConfig)) {
+    throw new ConflictError(`Payment method "${paymentMethod}" cannot be used for a new order.`, { field: "paymentMethod", reason: "PAYMENT_METHOD_NOT_ACCEPTED" });
+  }
 
   // Build PlaceOrderInput
   const placeOrderInput: PlaceOrderInput = {
@@ -219,6 +225,7 @@ export async function placeOrderService(input: PlaceOrderServiceInput): Promise<
     status: result.status as PlaceOrderView["status"],
     paymentStatus: result.paymentStatus as PlaceOrderView["paymentStatus"],
     promisedWindow: createdOrder.fulfilment.promisedWindow,
+    depositRequired: result.depositRequired,
   };
 }
 

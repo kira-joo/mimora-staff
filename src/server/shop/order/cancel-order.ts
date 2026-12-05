@@ -3,6 +3,7 @@ import { withTransaction } from "@kira-joo/backend-toolkit-mongoose";
 import { fulfilmentSettingsRepository, orderRepository } from "../../core/repositories";
 import { appendOrderTimelineEntry } from "../../commerce/order-timeline";
 import { assertTransition, canCustomerCancel, releasesStock } from "../../engines/order-state/order-state-machine";
+import { transitionPolicyContext } from "../../engines/payment-policy/payment-policy";
 import { releaseOrderStock } from "../../commerce/release-order-stock";
 import mongoose from "mongoose";
 import { orderOwnerFilter, type OrderOwner } from "./order-access";
@@ -62,6 +63,7 @@ export async function cancelOrder(input: CancelOrderInput): Promise<{ success: b
       to: "CANCELLED",
       mode: order.fulfilment.mode,
       paymentStatus: order.payment.status,
+      policy: transitionPolicyContext(order),
       reason: cancelReason,
     });
 

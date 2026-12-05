@@ -17,6 +17,13 @@ describe("status vocabulary", () => {
     expect(ORDER_STATUS.COLLECTED).toMatchObject({ label: "Collected", tone: ORDER_STATUS.DELIVERED.tone });
   });
 
+  it("reads Partially paid as an in-progress payment: its own label and icon, the pending tone, never the done tone", () => {
+    expect(PAYMENT_STATUS.PARTIALLY_PAID).toMatchObject({ label: "Partially paid", tone: "pending" });
+    expect(PAYMENT_STATUS.PARTIALLY_PAID.icon).not.toBe(PAYMENT_STATUS.AWAITING_PAYMENT.icon);
+    expect(PAYMENT_STATUS.PARTIALLY_PAID.icon).not.toBe(PAYMENT_STATUS.VERIFIED.icon);
+    expect(Object.keys(PAYMENT_STATUS).sort()).toEqual(["AWAITING_PAYMENT", "NOT_REQUIRED", "PARTIALLY_PAID", "REFUNDED", "REJECTED", "SUBMITTED", "VERIFIED"]);
+  });
+
   it("names configured payment methods, and humanizes unknown ones", () => {
     expect(paymentMethodLabel("COD")).toBe("Cash on delivery");
     expect(paymentMethodLabel("BANK_TRANSFER")).toBe("Bank transfer");

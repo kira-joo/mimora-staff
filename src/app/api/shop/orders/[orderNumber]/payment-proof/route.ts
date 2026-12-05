@@ -12,7 +12,7 @@ import type { PaymentProofSubmissionView } from "src/server/shop/order/order.typ
 
 const ROUTE = "POST /api/shop/orders/[orderNumber]/payment-proof";
 
-/** The multipart field name a client submits the receipt image under. */
+/** The multipart field name a client submits the receipt image under. A second text field, `amount`, carries what was transferred. */
 const FILE_FIELD = "proof";
 
 /**
@@ -48,7 +48,7 @@ export const POST = createPostRoute({
 
     await enforceRateLimit({ key: `PAYMENT_PROOF_SUBMISSION:${actorId}`, ...RATE_LIMITS.PAYMENT_PROOF_SUBMISSION });
 
-    const { files } = await parseMultipartFormData(request);
+    const { files, fields } = await parseMultipartFormData(request);
     const file = files[FILE_FIELD];
     if (!file) {
       throw new BadRequestError(`This route requires a "${FILE_FIELD}" file field.`);
@@ -56,7 +56,8 @@ export const POST = createPostRoute({
     validateUploadedFile(file, PAYMENT_PROOF_UPLOAD_POLICY);
 
     const contentHash = createHash("sha256").update(file.buffer).digest("hex");
-    const fingerprint = { contentHash, filename: file.filename, mimeType: file.mimeType, size: file.size };
+    // The claimed amount is part of what makes two submissions "the same": the same receipt with another amount is a different request.
+    const fingerprint = { contentHash, filename: file.filename, mimeType: file.mimeType, size: file.size, amount: fields.amount ?? null };
 
     const claim = await claimIdempotentMutation({ route: ROUTE, actorId, request, body: fingerprint });
     if (!claim.claimed) return claim.cachedResponse!.body as PaymentProofSubmissionView;
@@ -66,6 +67,8 @@ export const POST = createPostRoute({
         ...owner,
         orderNumber: params.orderNumber,
         file,
+        // `amount` is required for an order under the deposit policy (validated in the service, before any upload) and ignored for a legacy one.
+        amount: fields.amount,
         now: new Date(),
       });
 

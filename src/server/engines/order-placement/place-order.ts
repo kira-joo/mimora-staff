@@ -1,6 +1,6 @@
 import { ConflictError, NotFoundError } from "@kira-joo/backend-toolkit-core";
 import { resolveSession, withTransaction } from "@kira-joo/backend-toolkit-mongoose";
-import { resolveLocalized, sum } from "@kira-joo/toolkit-common";
+import { ZERO, resolveLocalized, sum } from "@kira-joo/toolkit-common";
 import mongoose from "mongoose";
 import { maintainProductListingRollup } from "../../catalog/rollups/maintain-product-listing";
 import { CartLineModel } from "../../commerce/cart-line.schema";
@@ -18,6 +18,8 @@ import { calculatePricing } from "../pricing/calculate-pricing";
 import { resolveGiftWrap } from "../gift-wrap/resolve-gift-wrap";
 import type { AppliedDiscount } from "../pricing/pricing.types";
 import { initialPaymentStatus } from "../order-state/order-state-machine";
+import { isCheckoutMethod } from "../payment-policy/checkout-method";
+import { PAYMENT_POLICY_VERSION, requiredDeposit } from "../payment-policy/payment-policy";
 import { resolveOrderPromotion } from "../../shop/order/resolve-order-promotion";
 import { resolvePurchasability } from "../purchasability/resolve-purchasability";
 import { meetsOrderMinimum, resolveShipping } from "../shipping/resolve-shipping";
@@ -44,6 +46,16 @@ import type { PlaceOrderInput, PlacedOrderResult } from "./place-order.types";
  * this function runs at all, which is a routing decision, not a pricing one.
  */
 export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderResult> {
+  /*
+   * A new order is only ever placed with a method the payment policy accepts: INSTAPAY or VODAFONE_CASH, requiring a
+   * staff-verified proof, no provider. The caller has already matched the method to an enabled configuration row;
+   * this is the engine's own refusal, so that no caller — now or later — can persist an order that nobody will ever
+   * be asked to pay (a NOT_REQUIRED order) or one paid in cash.
+   */
+  if (!isCheckoutMethod({ method: input.paymentMethod, enabled: true, requiresProof: input.requiresPaymentProof, requiresProviderIntegration: input.requiresProviderIntegration })) {
+    throw new ConflictError(`Payment method "${input.paymentMethod}" cannot be used for a new order.`, { field: "paymentMethod", reason: "PAYMENT_METHOD_NOT_ACCEPTED" });
+  }
+
   return withTransaction(async (tx) => {
     // A retried attempt waits (jittered) before touching anything — see contention-backoff.ts.
     await backOffBeforeRetry(tx.attempt);
@@ -267,6 +279,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
     };
 
     const paymentStatus = initialPaymentStatus(input.requiresPaymentProof, input.requiresProviderIntegration);
+    // The deposit is snapshotted from the FINAL stored total (merchandise after discount, shipping after any waiver, gift wrap, tax when added).
+    const depositRequired = requiredDeposit(pricing.total);
 
     const order = await orderRepository.save({
       orderNumber,
@@ -302,7 +316,15 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
       tax: pricing.tax,
       ...(giftWrap.charge ? { giftWrap: { fee: pricing.giftWrapFee } } : {}),
       total: pricing.total,
-      payment: { method: input.paymentMethod, status: paymentStatus, destinationSnapshot: input.paymentDestination, instructionsSnapshot: input.paymentInstructions },
+      payment: {
+        method: input.paymentMethod,
+        status: paymentStatus,
+        policy: PAYMENT_POLICY_VERSION,
+        depositRequired,
+        amountReceived: ZERO,
+        destinationSnapshot: input.paymentDestination,
+        instructionsSnapshot: input.paymentInstructions,
+      },
       status: "PLACED",
       /*
        * Always `actorType: "CUSTOMER"` — a guest checkout is still a
@@ -394,6 +416,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
       total: createdLean.total,
       status: createdLean.status,
       paymentStatus: createdLean.payment.status,
+      depositRequired: createdLean.payment.depositRequired ?? depositRequired,
       invoiceNumber,
     });
   }, { maxRetries: CONTENDED_MAX_RETRIES });

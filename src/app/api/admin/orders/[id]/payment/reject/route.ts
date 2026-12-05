@@ -17,6 +17,6 @@ export const PUT = createPutRoute({
       actorId: user._id,
       request,
       fingerprint: { id: params.id, ...body },
-      mutation: () => rejectPayment({ orderId: params.id, reason: body.reason, staffId: user._id, now: new Date() }),
+      mutation: () => rejectPayment({ orderId: params.id, reason: body.reason, proofId: body.proofId, staffId: user._id, now: new Date() }),
     }),
 });

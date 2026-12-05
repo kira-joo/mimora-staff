@@ -2,13 +2,14 @@ import { SortOrder } from "@kira-joo/toolkit-common";
 import type { Money, PaginatedResponse } from "@kira-joo/toolkit-common";
 import { orderRepository, paymentProofRepository, paymentSettingsRepository } from "../../core/repositories";
 import { isVerificationOverdue } from "../../engines/order-state/unpaid-expiry";
+import { policyPaymentFields, type PolicyPaymentFields } from "../../engines/payment-policy/payment-policy";
 import { privateAssets } from "../../core/assets/asset-providers";
 import { PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS } from "../../core/assets/upload-policies";
 import type { ListPaymentQueueQueryDto } from "../dto/list-payment-queue-query.dto";
 
 /** Signed URLs are short-lived and minted per request — never stored. */
 
-export interface PaymentQueueItemView {
+export interface PaymentQueueItemView extends Partial<PolicyPaymentFields> {
   orderId: string;
   orderNumber: string;
   placedAt: Date;
@@ -16,6 +17,12 @@ export interface PaymentQueueItemView {
   expectedAmount: Money;
   destinationSnapshot?: { accountName?: string; number?: string; handle?: string };
   proof?: { proofId: string; submittedAt: Date; signedUrl: string };
+  /**
+   * The receipt awaiting a decision, without its link — what staff verify an amount AGAINST. `amountClaimed` is what the
+   * customer says they transferred (deposit-policy orders only); it counts for nothing until staff verify an amount.
+   * Alongside it, a deposit-policy order carries the same `policy` / deposit fields the order's own payment block does.
+   */
+  pendingProof?: { proofId: string; amountClaimed?: string; submittedAt: Date };
   /**
    * The proof has waited longer than this method's `verificationWindowMinutes` for a decision. A flag for triage and
    * nothing more: no order is cancelled, rejected or verified because of it — staff decide.
@@ -76,6 +83,8 @@ export async function listPaymentQueue(query: ListPaymentQueueQueryDto, now: Dat
         destinationSnapshot: order.payment.destinationSnapshot,
         overdue: proof ? isVerificationOverdue({ submittedAt: proof.submittedAt, now, verificationWindowMinutes }) : false,
         verificationWindowMinutes,
+        ...(policyPaymentFields(order.payment, order.total) ?? {}),
+        ...(proof ? { pendingProof: { proofId: proof._id.toString(), ...(proof.amountClaimed ? { amountClaimed: proof.amountClaimed.toFixed(2) } : {}), submittedAt: proof.submittedAt } } : {}),
         proof: proof
           ? {
               proofId: proof._id.toString(),

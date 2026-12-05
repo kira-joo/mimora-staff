@@ -1,10 +1,10 @@
 // The CI fixture shop: "Sukkar & Qamar", an invented Cairo gift shop (a fixture merchant, not Mimora). Pajamas, gift boxes and
 // mugs, priced in EGP. ONE identity and ONE catalogue, seeded under TWO settings profiles that exercise the capability states
 // the owner can switch in the backoffice (so a storefront that only works for one of them fails here):
-//   ci-default   light default ground, guest checkout, COD + two proof-based wallets, delivery AND pickup, per-zone fees, tax added
+//   ci-default   light default ground, guest checkout, InstaPay + Vodafone Cash (COD and WALLET saved but disabled), delivery AND pickup, per-zone fees, tax added
 //                at 0%, no minimum order, seven pages, a seven-section home page, a coded and an automatic promotion.
 //   ci-alternate dark default ground with no visitor choice, mandatory sign-in at checkout (the server refuses a guest order),
-//                transfer-only payments that both need a receipt, an order minimum, a flat delivery fee, tax included at 14%
+//                InstaPay + Vodafone Cash only (both need a receipt; bank and wallet rows saved but disabled), an order minimum, a flat delivery fee, tax included at 14%
 //                (Egypt's VAT), no pickup, two zones, four pages, a four-section home page in another order.
 // Plain data only. Images are file names (without .jpg) in the fixture image directory, resolved by the seeder; they are
 // downscaled copies and crops of the owner's own photos (see scripts/fixtures/README.md).
@@ -58,15 +58,20 @@ const defaultHours = {
   weekly: [0, 1, 2, 3, 4, 6].map((weekday) => ({ weekday, ranges: range("10:00", "20:00") })).concat([{ weekday: 5, ranges: range("14:00", "20:00") }]),
   exceptions: [{ date: "2027-01-07", closed: true, ranges: [] }],
 };
+// Payment policy: a deposit (at least half the total, rounded up to the next EGP 5) by InstaPay or Vodafone Cash, verified by staff.
+// COD and WALLET stay saved as DISABLED legacy rows (only INSTAPAY / VODAFONE_CASH may be enabled). Destinations are fictional.
 const defaultPayments = {
   methods: [
-    { method: "COD", enabled: true, order: 0, requiresProof: false, instructions: L("Pay the courier in cash when your order arrives.", "ادفع نقدًا لمندوب التوصيل عند وصول طلبك.") },
-    { method: "WALLET", enabled: true, order: 1, requiresProof: true, autoCancelMinutes: 1440, verificationWindowMinutes: 720,
+    { method: "COD", enabled: false, order: 0, requiresProof: false, instructions: L("Pay the courier in cash when your order arrives.", "ادفع نقدًا لمندوب التوصيل عند وصول طلبك.") },
+    { method: "WALLET", enabled: false, order: 1, requiresProof: true, autoCancelMinutes: 1440, verificationWindowMinutes: 720,
       destination: { accountName: "Sukkar & Qamar", number: "01005550142" },
       instructions: L("Transfer the exact total to 0100 555 0142, then upload the receipt.", "حوّل المبلغ بالضبط إلى 0100 555 0142 ثم ارفع إيصال التحويل.") },
     { method: "INSTAPAY", enabled: true, order: 2, requiresProof: true, autoCancelMinutes: 1440, verificationWindowMinutes: 720,
       destination: { accountName: "Sukkar & Qamar", handle: "sukkarqamar@instapay" },
-      instructions: L("Send the exact total to sukkarqamar@instapay, then upload the receipt.", "أرسل المبلغ بالضبط إلى sukkarqamar@instapay ثم ارفع إيصال التحويل.") },
+      instructions: L("Send the deposit (at least half of your total, rounded up to the next 5 EGP) by InstaPay to the account shown, then upload the receipt and the amount you sent. We confirm your order once we verify the deposit; send the rest before it ships.", "حوّل العربون (نصف إجمالي طلبك على الأقل، مقرّبًا لأعلى إلى أقرب ٥ جنيهات) عبر إنستاباي إلى الحساب الموضّح، ثم ارفع الإيصال وأدخل المبلغ الذي حوّلته. نؤكد طلبك بعد التحقق من العربون، وحوّل المبلغ المتبقي قبل الشحن.") },
+    { method: "VODAFONE_CASH", enabled: true, order: 3, requiresProof: true, autoCancelMinutes: 1440, verificationWindowMinutes: 720,
+      destination: { accountName: "Sukkar & Qamar", number: "01000000000" },
+      instructions: L("Send the deposit (at least half of your total, rounded up to the next 5 EGP) by Vodafone Cash to the account shown, then upload the receipt and the amount you sent. We confirm your order once we verify the deposit; send the rest before it ships.", "حوّل العربون (نصف إجمالي طلبك على الأقل، مقرّبًا لأعلى إلى أقرب ٥ جنيهات) عبر فودافون كاش إلى الحساب الموضّح، ثم ارفع الإيصال وأدخل المبلغ الذي حوّلته. نؤكد طلبك بعد التحقق من العربون، وحوّل المبلغ المتبقي قبل الشحن.") },
   ],
 };
 
@@ -293,15 +298,22 @@ const alternateHours = {
   weekly: [0, 1, 2, 3, 4, 6].map((weekday) => ({ weekday, ranges: [{ open: "09:00", close: "13:00" }, { open: "16:00", close: "22:00" }] })).concat([{ weekday: 5, ranges: range("16:00", "22:00") }]),
   exceptions: [{ date: "2027-02-22", closed: true, ranges: [] }],
 };
-// No COD: both methods need a receipt, so every order starts AWAITING_PAYMENT.
+// Same payment policy as the default profile: only INSTAPAY / VODAFONE_CASH are enabled; the bank and wallet rows stay saved but
+// disabled. Every enabled method needs a receipt, so every order starts AWAITING_PAYMENT.
 const alternatePayments = {
   methods: [
-    { method: "BANK_TRANSFER", enabled: true, order: 0, requiresProof: true, autoCancelMinutes: 2880, verificationWindowMinutes: 1440,
+    { method: "BANK_TRANSFER", enabled: false, order: 0, requiresProof: true, autoCancelMinutes: 2880, verificationWindowMinutes: 1440,
       destination: { accountName: "Sukkar & Qamar Trading", number: "EG380019000500000000263180002" },
       instructions: L("Transfer the exact total to IBAN EG38 0019 0005 0000 0000 2631 8000 2 (Sukkar & Qamar Trading), then upload the transfer receipt.", "حوّل المبلغ بالضبط إلى الآيبان EG38 0019 0005 0000 0000 2631 8000 2 (سُكّر وقمر للتجارة) ثم ارفع إيصال التحويل.") },
-    { method: "WALLET_TRANSFER", enabled: true, order: 1, requiresProof: true, autoCancelMinutes: 720, verificationWindowMinutes: 360,
+    { method: "WALLET_TRANSFER", enabled: false, order: 1, requiresProof: true, autoCancelMinutes: 720, verificationWindowMinutes: 360,
       destination: { accountName: "Sukkar & Qamar", number: "01005550143" },
       instructions: L("Send the exact total to wallet 0100 555 0143, then upload a screenshot of the confirmation.", "أرسل المبلغ بالضبط إلى المحفظة 0100 555 0143 ثم ارفع لقطة شاشة للتأكيد.") },
+    { method: "INSTAPAY", enabled: true, order: 2, requiresProof: true, autoCancelMinutes: 2880, verificationWindowMinutes: 1440,
+      destination: { accountName: "Sukkar & Qamar", handle: "sukkarqamar@instapay" },
+      instructions: L("Send the deposit (at least half of your total, rounded up to the next 5 EGP) by InstaPay to the account shown, then upload the receipt and the amount you sent. We confirm your order once we verify the deposit; send the rest before it ships.", "حوّل العربون (نصف إجمالي طلبك على الأقل، مقرّبًا لأعلى إلى أقرب ٥ جنيهات) عبر إنستاباي إلى الحساب الموضّح، ثم ارفع الإيصال وأدخل المبلغ الذي حوّلته. نؤكد طلبك بعد التحقق من العربون، وحوّل المبلغ المتبقي قبل الشحن.") },
+    { method: "VODAFONE_CASH", enabled: true, order: 3, requiresProof: true, autoCancelMinutes: 2880, verificationWindowMinutes: 1440,
+      destination: { accountName: "Sukkar & Qamar", number: "01000000000" },
+      instructions: L("Send the deposit (at least half of your total, rounded up to the next 5 EGP) by Vodafone Cash to the account shown, then upload the receipt and the amount you sent. We confirm your order once we verify the deposit; send the rest before it ships.", "حوّل العربون (نصف إجمالي طلبك على الأقل، مقرّبًا لأعلى إلى أقرب ٥ جنيهات) عبر فودافون كاش إلى الحساب الموضّح، ثم ارفع الإيصال وأدخل المبلغ الذي حوّلته. نؤكد طلبك بعد التحقق من العربون، وحوّل المبلغ المتبقي قبل الشحن.") },
   ],
 };
 const alternatePages = [

@@ -33,7 +33,7 @@ beforeEach(async () => {
   await Promise.all([CartModel, CartLineModel, OrderModel, OrderLineModel, VariantModel, ProductModel, PickupLocationModel, FulfilmentSettingsModel, PaymentSettingsModel, OrderSequenceModel, PageModel, StaffNotificationModel, InventorySettingsModel].map((m) => (m as unknown as mongoose.Model<never>).deleteMany({})));
   await PageModel.create({ slug: "terms", title: { en: "Terms", ar: "شروط" }, content: { en: "T", ar: "ش" }, published: true, version: 1 });
   await FulfilmentSettingsModel.create({ deliveryEnabled: true, pickupEnabled: true, shippingFeeMode: "FLAT", flatShippingFee: new Decimal("5.00"), defaultDispatchLeadDays: 2, cutoffTime: "14:00", orderMinimum: new Decimal("0"), customerCancelWindowMinutes: 30, tax: { mode: "INCLUDED", rate: 0 } });
-  await PaymentSettingsModel.create({ methods: [{ method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false }] });
+  await PaymentSettingsModel.create({ methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01000000000" } }] });
   await InventorySettingsModel.create({ lowStockThreshold: 5 });
 });
 afterAll(async () => {
@@ -48,7 +48,7 @@ async function place(stock: number, quantity: number) {
   const location = await PickupLocationModel.create({ name: { en: "Main", ar: "م" }, address: { en: "1 St", ar: "١" }, phone: "555", active: true });
   const cart = await CartModel.create({ customerId: customer._id, fulfilmentDraft: { mode: "PICKUP", pickupLocationId: location._id } });
   await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
-  return placeOrderService({ customer, paymentMethod: "COD", termsVersionAccepted: 1, idempotencyKey: `k-${new mongoose.Types.ObjectId()}`, locale: "en", now: new Date() });
+  return placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: `k-${new mongoose.Types.ObjectId()}`, locale: "en", now: new Date() });
 }
 
 describe("placing an order notifies staff", () => {

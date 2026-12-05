@@ -50,6 +50,26 @@ export interface OrderEmailInput {
   pickup?: { name: string; address: string };
   /** The store's contact email, for the footer. */
   contactEmail?: string;
+  /**
+   * Present only for an order placed under the deposit policy; money already formatted. A legacy order passes none of
+   * this and every message renders exactly as it always did. Stamped orders never mention cash on delivery.
+   */
+  policy?: OrderEmailPolicyInput;
+}
+
+export interface OrderEmailPolicyInput {
+  depositRequired: string;
+  /** Total verified so far. */
+  amountReceived: string;
+  /** `payment-verified`: the amount staff verified by this verification. */
+  amountVerifiedNow?: string;
+  depositOutstanding: string;
+  remainingBalance: string;
+  /** What remains of the total once the deposit is paid; absent when the deposit already covers the whole total. */
+  balanceAfterDeposit?: string;
+  depositMet: boolean;
+  /** True only when nothing of the total is left to pay — the only case a message may say "paid in full". */
+  paidInFull: boolean;
 }
 
 interface Copy {
@@ -59,9 +79,70 @@ interface Copy {
   extra?: string[];
 }
 
+/** Messages whose wording changes for a deposit-policy order; `undefined` means the usual copy applies. */
+function policyCopyFor(input: OrderEmailInput, policy: OrderEmailPolicyInput): Copy | undefined {
+  const n = input.orderNumber;
+  const ar = input.locale === "ar";
+  switch (input.kind) {
+    case "order-placed":
+      return ar
+        ? {
+            subject: `استلمنا طلبك رقم ${n}`,
+            heading: "شكرًا لطلبك",
+            lead: `استلمنا طلبك رقم ${n} بقيمة ${input.total}. لتأكيد الطلب، حوّل العربون وقيمته ${policy.depositRequired} عبر إنستاباي أو فودافون كاش، ثم ارفع إيصال التحويل من صفحة طلبك.`,
+            extra: ["لا يتم تأكيد طلبك إلا بعد التحقق من الدفع.", ...(policy.balanceAfterDeposit ? [`يُحوَّل المبلغ المتبقي (${policy.balanceAfterDeposit}) قبل الشحن.`] : [])],
+          }
+        : {
+            subject: `We received your order ${n}`,
+            heading: "Thank you for your order",
+            lead: `We have received order ${n} (${input.total}). To confirm it, please transfer the deposit of ${policy.depositRequired} by InstaPay or Vodafone Cash, then upload the receipt from your order page.`,
+            extra: ["Your order is confirmed only after we verify the payment.", ...(policy.balanceAfterDeposit ? [`The remaining balance (${policy.balanceAfterDeposit}) is to be transferred before shipping.`] : [])],
+          };
+    case "order-confirmed":
+      return ar
+        ? {
+            subject: `تم تأكيد طلبك رقم ${n}`,
+            heading: "تم تأكيد طلبك",
+            lead: `أكّدنا طلبك رقم ${n} بعد التحقق من العربون، ونعمل على تجهيزه.`,
+            extra: policy.paidInFull ? [] : [`المبلغ المتبقي ${policy.remainingBalance} يُحوَّل قبل الشحن.`],
+          }
+        : {
+            subject: `Your order ${n} is confirmed`,
+            heading: "Your order is confirmed",
+            lead: `We verified your deposit and confirmed order ${n}. We are getting it ready.`,
+            extra: policy.paidInFull ? [] : [`The remaining balance of ${policy.remainingBalance} is to be transferred before shipping.`],
+          };
+    case "payment-verified": {
+      const verifiedNow = policy.amountVerifiedNow;
+      if (ar) {
+        return {
+          subject: `تم استلام دفعتك للطلب رقم ${n}`,
+          heading: "تم استلام دفعتك",
+          lead: `تحققنا من ${verifiedNow ? `مبلغ ${verifiedNow} من ` : ""}دفعتك للطلب رقم ${n}. إجمالي المبلغ المستلم حتى الآن ${policy.amountReceived}.`,
+          extra: policy.depositMet
+            ? [policy.paidInFull ? "تم سداد قيمة الطلب بالكامل." : `تم استيفاء العربون. المبلغ المتبقي ${policy.remainingBalance} يُحوَّل قبل الشحن.`]
+            : [`لم يكتمل العربون المطلوب بعد، والمتبقي منه ${policy.depositOutstanding}. يرجى تحويله ورفع الإيصال من صفحة طلبك.`],
+        };
+      }
+      return {
+        subject: `Payment received for order ${n}`,
+        heading: "We received your payment",
+        lead: `We verified ${verifiedNow ? `${verifiedNow} of ` : ""}your payment for order ${n}. Total received so far: ${policy.amountReceived}.`,
+        extra: policy.depositMet
+          ? [policy.paidInFull ? "Your order is now paid in full." : `The deposit is met. The remaining balance of ${policy.remainingBalance} is to be transferred before shipping.`]
+          : [`The required deposit is not complete yet — ${policy.depositOutstanding} is still outstanding. Please transfer it and upload the receipt from your order page.`],
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 function copyFor(input: OrderEmailInput): Copy {
   const n = input.orderNumber;
   const ar = input.locale === "ar";
+  const stamped = input.policy ? policyCopyFor(input, input.policy) : undefined;
+  if (stamped) return stamped;
   switch (input.kind) {
     case "order-placed":
       return ar
@@ -134,6 +215,15 @@ export function orderEmail(input: OrderEmailInput): RenderedEmail {
   if (input.kind === "payment-rejected" && input.reason) details.push({ label: ar ? "السبب" : "Reason", value: input.reason });
   if (input.kind === "order-ready-for-pickup" && input.pickup) {
     details.push({ label: ar ? "مكان الاستلام" : "Pick up at", value: input.pickup.name }, { label: ar ? "العنوان" : "Address", value: input.pickup.address });
+  }
+  if (input.policy && input.kind === "order-placed") {
+    details.push({ label: ar ? "العربون المطلوب" : "Deposit required", value: input.policy.depositRequired });
+  }
+  if (input.policy && (input.kind === "payment-verified" || input.kind === "order-confirmed")) {
+    details.push(
+      { label: ar ? "المبلغ المستلم" : "Amount received", value: input.policy.amountReceived },
+      { label: ar ? "المبلغ المتبقي" : "Remaining balance", value: input.policy.remainingBalance }
+    );
   }
   if (input.kind === "refund-recorded" && input.refundAmount) details.push({ label: ar ? "المبلغ المسترد" : "Refunded amount", value: input.refundAmount });
 

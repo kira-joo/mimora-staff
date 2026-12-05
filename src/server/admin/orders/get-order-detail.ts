@@ -1,5 +1,6 @@
 import { readOrderLines } from "../../commerce/read-order-lines";
-import { ZERO } from "@kira-joo/toolkit-common";
+import { ZERO, type Money } from "@kira-joo/toolkit-common";
+import { isPolicyOrder, policyPaymentFields } from "../../engines/payment-policy/payment-policy";
 import { SortOrder } from "@kira-joo/toolkit-common";
 import { ServiceUnavailableError } from "@kira-joo/backend-toolkit-core";
 import { fulfilmentSettingsRepository, paymentProofRepository, staffUserRepository } from "../../core/repositories";
@@ -22,6 +23,9 @@ export interface PaymentProofView {
   proofId: string;
   status: "SUBMITTED" | "VERIFIED" | "REJECTED";
   submittedAt: Date;
+  /** Deposit-policy orders: what the customer said they transferred (a claim only), and what staff verified (the figure that counts). */
+  amountClaimed?: Money;
+  amountVerified?: Money;
   reviewedAt?: Date;
   reviewedByName?: string;
   rejectionReason?: string;
@@ -44,14 +48,18 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
 
   const lineProducts = await resolveLineProducts(lines);
 
-  const proofs = options.canViewPaymentProofs
+  // A deposit-policy order's proof ROWS (ids, amounts, reviewers — never a receipt link) are part of its payment block for
+  // anyone who can read the order; the receipts themselves still need `Payment.verify`.
+  const stamped = isPolicyOrder(order);
+  const allProofs = options.canViewPaymentProofs || stamped
     ? await paymentProofRepository.findAll({ where: { orderId: order._id }, sort: { field: "submittedAt", order: SortOrder.DESC } })
     : undefined;
+  const proofs = options.canViewPaymentProofs ? allProofs : undefined;
 
   // One lookup resolves every staff actor on the page: timeline entries and proof reviewers.
   const staffIds = new Set<string>();
   for (const entry of order.timeline) if (entry.actorType === "STAFF" && entry.actorId) staffIds.add(entry.actorId.toString());
-  for (const proof of proofs ?? []) if (proof.reviewedBy) staffIds.add(proof.reviewedBy.toString());
+  for (const proof of allProofs ?? []) if (proof.reviewedBy) staffIds.add(proof.reviewedBy.toString());
   if (order.tracking?.updatedBy) staffIds.add(order.tracking.updatedBy.toString());
   const staff = staffIds.size > 0 ? await staffUserRepository.findAll({ where: { _id: { $in: [...staffIds] } }, select: { name: true } }) : [];
   const staffName = new Map(staff.map((member) => [member._id.toString(), member.name]));
@@ -91,7 +99,27 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     /** Every refund recorded so far — the payment refund plus refunded returns (`reserveOrderRefund`). */
     refundedTotal: order.refundedTotal ?? ZERO,
     fulfilment: order.fulfilment,
-    payment: order.payment,
+    /**
+     * Legacy orders: the stored payment block as it always was. Deposit-policy orders add `policy`, the deposit and
+     * what is outstanding (decimal strings, overriding the raw amounts), and `proofs` — every submission, oldest first,
+     * with the proof id, the claimed and verified amounts and who reviewed it.
+     */
+    payment: stamped
+      ? {
+          ...order.payment,
+          ...policyPaymentFields(order.payment, order.total),
+          proofs: [...(allProofs ?? [])].reverse().map((proof) => ({
+            proofId: proof._id.toString(),
+            status: proof.status,
+            submittedAt: proof.submittedAt,
+            amountClaimed: proof.amountClaimed?.toFixed(2),
+            amountVerified: proof.amountVerified?.toFixed(2),
+            reviewedAt: proof.reviewedAt,
+            reviewedBy: proof.reviewedBy?.toString(),
+            rejectionReason: proof.rejectionReason,
+          })),
+        }
+      : order.payment,
     /** Each staff entry carries the acting member's name (an account since removed has none — the id remains). */
     timeline: order.timeline.map((entry) => ({
       type: entry.type,
@@ -149,6 +177,8 @@ async function toProofViews(
     proofId: proof._id.toString(),
     status: proof.status,
     submittedAt: proof.submittedAt,
+    ...(proof.amountClaimed ? { amountClaimed: proof.amountClaimed } : {}),
+    ...(proof.amountVerified ? { amountVerified: proof.amountVerified } : {}),
     reviewedAt: proof.reviewedAt,
     reviewedByName: proof.reviewedBy ? staffName.get(proof.reviewedBy.toString()) : undefined,
     rejectionReason: proof.rejectionReason,

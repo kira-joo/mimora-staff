@@ -96,7 +96,7 @@ const publishedTags = () => revalidations.map((entry) => entry.tags);
 async function seedShop(stock = 10) {
   await PageModel.create({ slug: "terms", title: { en: "Terms", ar: "الشروط" }, content: { en: "Terms.", ar: "الشروط." }, published: true, version: 1 });
   await FulfilmentSettingsModel.create({ deliveryEnabled: true, pickupEnabled: true, shippingFeeMode: "FLAT", flatShippingFee: new Decimal("5.00"), defaultDispatchLeadDays: 2, cutoffTime: "14:00", orderMinimum: new Decimal("0"), customerCancelWindowMinutes: 30, tax: { mode: "INCLUDED", rate: 0 } });
-  await PaymentSettingsModel.create({ methods: [{ method: "COD", enabled: true, order: 0, requiresProof: false, requiresProviderIntegration: false }] });
+  await PaymentSettingsModel.create({ methods: [{ method: "INSTAPAY", enabled: true, order: 0, requiresProof: true, requiresProviderIntegration: false, destination: { number: "01000000000" } }] });
   const location = await PickupLocationModel.create({ name: { en: "Main", ar: "الرئيسي" }, address: { en: "1 St", ar: "١" }, phone: "555-0100", active: true });
   const product = await ProductModel.create({ slug: "tee", categoryId: new mongoose.Types.ObjectId(), name: { en: "Tee", ar: "قميص" }, lifecycle: "published" });
   const variant = await VariantModel.create({ productId: product._id, sku: "TEE-1", variantKey: "tee-1", stock, price: toMoney("100.00"), backorderPolicy: "DENY" });
@@ -110,7 +110,7 @@ async function fillCart(cartId: mongoose.Types.ObjectId, variantId: mongoose.Typ
 }
 
 async function place(customerId: string) {
-  return callShopRoute(placeOrder, "/api/shop/orders", { method: "POST", customerId, headers: { "Idempotency-Key": crypto.randomUUID() }, body: { paymentMethod: "COD", termsVersionAccepted: 1 } });
+  return callShopRoute(placeOrder, "/api/shop/orders", { method: "POST", customerId, headers: { "Idempotency-Key": crypto.randomUUID() }, body: { paymentMethod: "INSTAPAY", termsVersionAccepted: 1 } });
 }
 
 async function placedOrder(quantity = 2) {
@@ -186,6 +186,9 @@ describe("cancelling an order revalidates the listing", () => {
 
   it("staff status -> a transition that holds the stock (CONFIRMED) declares nothing", async () => {
     const order = await placedOrder();
+    // A deposit-policy order is only confirmed once staff have verified its deposit.
+    const placed = await OrderModel.findOne({ orderNumber: order.orderNumber }).lean();
+    await OrderModel.updateOne({ _id: placed!._id }, { $set: { "payment.status": "PARTIALLY_PAID", "payment.amountReceived": Number(String(placed!.payment.depositRequired)) } });
 
     const response = await owner.call(adminStatus, `/api/admin/orders/${order.orderId}/status`, { method: "PUT", params: { id: order.orderId }, body: { status: "CONFIRMED" } });
 

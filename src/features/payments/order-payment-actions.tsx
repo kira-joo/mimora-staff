@@ -13,7 +13,9 @@ import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { usePermission } from "src/features/auth/use-permission";
 import { canTransitionPayment } from "src/server/engines/order-state/order-state-machine";
+import { depositFieldsOf, pendingProofOf, refundCapNote, rejectBody, verifyBody } from "./deposit-display";
 import { refundFormErrors } from "./refund-form";
+import { VerifyAmountDialog } from "./verify-amount-dialog";
 
 /** The decimal shape RefundPaymentDto accepts; whether the amount fits is the server's decision. */
 
@@ -37,10 +39,13 @@ export function OrderPaymentActions({ order, onChanged }: { order: OrderDetail; 
   const [pending, setPending] = useState<string | null>(null);
   const keys = useActionKeys();
   const status = order.payment.status;
+  // A deposit-policy order is verified receipt by receipt (a specific proof and an amount); a legacy order as a whole.
+  const deposit = depositFieldsOf(order.payment);
+  const pendingProof = deposit ? pendingProofOf(order.payment.proofs) : undefined;
 
-  const canVerify = canTransitionPayment(status, "VERIFIED") && can(CustomPermission.PAYMENT_VERIFY);
-  const canReject = canTransitionPayment(status, "REJECTED") && can(CustomPermission.PAYMENT_REJECT);
-  const canRefund = canTransitionPayment(status, "REFUNDED") && can(CustomPermission.PAYMENT_REFUND);
+  const canVerify = (deposit ? Boolean(pendingProof) : canTransitionPayment(status, "VERIFIED")) && can(CustomPermission.PAYMENT_VERIFY);
+  const canReject = (deposit ? Boolean(pendingProof) : canTransitionPayment(status, "REJECTED")) && can(CustomPermission.PAYMENT_REJECT);
+  const canRefund = canTransitionPayment(status, "REFUNDED", Boolean(deposit)) && can(CustomPermission.PAYMENT_REFUND);
   if (!canVerify && !canReject && !canRefund) return null;
 
   async function run(key: string, fingerprint: unknown, call: (headers: Record<string, string>) => Promise<unknown>, success: string) {
@@ -55,6 +60,16 @@ export function OrderPaymentActions({ order, onChanged }: { order: OrderDetail; 
   }
 
   async function verify() {
+    if (deposit && pendingProof) {
+      const outcome = await openDialog<typeof VerifyAmountDialog, string>({
+        component: VerifyAmountDialog,
+        props: { orderNumber: order.orderNumber, orderTotal: order.total, amountClaimed: pendingProof.amountClaimed, amountReceived: deposit.amountReceived },
+      }).result;
+      if (outcome.status !== "resolved") return;
+      const body = verifyBody(pendingProof.proofId, outcome.value);
+      await run("verify", body, (headers) => requester(verifyPaymentEndpoint, { params: { id: order._id }, body, headers }), "Payment verified");
+      return;
+    }
     const ok = await confirm({
       title: `Verify payment for ${order.orderNumber}?`,
       description: `Confirms ${format.money(order.total)} was received.`,
@@ -66,14 +81,14 @@ export function OrderPaymentActions({ order, onChanged }: { order: OrderDetail; 
   async function reject() {
     const outcome = await openDialog<typeof RejectPaymentDialog, string>({ component: RejectPaymentDialog, props: {} }).result;
     if (outcome.status === "resolved") {
-      await run("reject", outcome.value, (headers) => requester(rejectPaymentEndpoint, { params: { id: order._id }, body: { reason: outcome.value }, headers }), "Payment rejected");
+      await run("reject", outcome.value, (headers) => requester(rejectPaymentEndpoint, { params: { id: order._id }, body: rejectBody(outcome.value, pendingProof?.proofId), headers }), "Payment rejected");
     }
   }
 
   async function refund() {
     const outcome = await openDialog<typeof RefundPaymentDialog, RefundValues>({
       component: RefundPaymentDialog,
-      props: { orderNumber: order.orderNumber, total: format.money(order.total) },
+      props: { orderNumber: order.orderNumber, total: format.money(order.total), capNote: refundCapNote(deposit, format.money) },
     }).result;
     if (outcome.status === "resolved") {
       await run("refund", outcome.value, (headers) => requester(refundPaymentEndpoint, { params: { id: order._id }, body: outcome.value, headers }), "Refund recorded");
@@ -132,7 +147,7 @@ interface RefundValues {
   reason?: string;
 }
 
-function RefundPaymentDialog({ orderNumber, total, titleId, descriptionId, resolve, dismiss }: DialogContentProps<RefundValues> & { orderNumber: string; total: string }) {
+function RefundPaymentDialog({ orderNumber, total, capNote, titleId, descriptionId, resolve, dismiss }: DialogContentProps<RefundValues> & { orderNumber: string; total: string; capNote?: string }) {
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
@@ -150,7 +165,7 @@ function RefundPaymentDialog({ orderNumber, total, titleId, descriptionId, resol
       titleId={titleId}
       descriptionId={descriptionId}
       title={`Record a refund on ${orderNumber}`}
-      description={`Record money already returned to the customer. The order total is ${total}; the server refuses an amount above what remains refundable.`}
+      description={`Record money already returned to the customer. The order total is ${total}; ${capNote ?? "the server refuses an amount above what remains refundable."}`}
       actions={
         <>
           <CustomButton variant="outline" onClick={dismiss}>

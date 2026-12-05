@@ -1,6 +1,7 @@
 import type { LocalizedString, Money } from "@kira-joo/toolkit-common";
 import { ZERO } from "@kira-joo/toolkit-common";
 import type { OrderLineSchema, OrderSchema } from "../commerce/order.schema";
+import { policyPaymentFields, type PolicyPaymentFields } from "../engines/payment-policy/payment-policy";
 
 /**
  * The invoice, as one document: everything a printed invoice shows, assembled from the ORDER ALONE.
@@ -52,7 +53,11 @@ export interface InvoiceView {
   /** `ADDED`: `amount` is on top of the subtotal. `INCLUDED`: `amount` is already inside the total. */
   tax: { mode: "INCLUDED" | "ADDED"; rate: number; amount: Money };
   total: Money;
-  payment: { method: string; status: OrderSchema["payment"]["status"] };
+  /**
+   * `policy`, `depositRequired`, `amountReceived` and `remainingBalance` (decimal strings) appear only on an order placed
+   * under the deposit policy; a legacy invoice carries `method` and `status` alone.
+   */
+  payment: { method: string; status: OrderSchema["payment"]["status"] } & Partial<Pick<PolicyPaymentFields, "policy" | "depositRequired" | "amountReceived" | "remainingBalance">>;
   refunds: {
     total: Money;
     entries: Array<{ kind: "PAYMENT" | "RETURN"; amount: Money; at?: Date; reference?: string; returnNumber?: string }>;
@@ -153,7 +158,16 @@ export function buildInvoiceView(source: InvoiceSource): InvoiceView | undefined
       : {}),
     tax: { mode: order.invoiceSnapshot.tax.mode, rate: order.invoiceSnapshot.tax.rate, amount: order.tax ?? ZERO },
     total: order.total,
-    payment: { method: order.payment.method, status: order.payment.status },
+    payment: invoicePayment(order),
     refunds: { total: order.refundedTotal ?? ZERO, entries: refundEntries },
+  };
+}
+
+function invoicePayment(order: InvoiceSource["order"]): InvoiceView["payment"] {
+  const fields = policyPaymentFields(order.payment, order.total);
+  return {
+    method: order.payment.method,
+    status: order.payment.status,
+    ...(fields ? { policy: fields.policy, depositRequired: fields.depositRequired, amountReceived: fields.amountReceived, remainingBalance: fields.remainingBalance } : {}),
   };
 }
