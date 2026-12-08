@@ -53,6 +53,10 @@ export interface OrderLineView {
   quantity: number;
   unitPrice: Money;
   lineTotal: Money;
+  /** The note the store attached to this item. Absent when none. */
+  note?: string;
+  /** The product's image as of placement (the line's own snapshot), else its current catalog image. Absent when neither exists. */
+  imageUrl?: string;
 }
 
 /**
@@ -72,10 +76,14 @@ export interface OrderDetailView {
   /** Gift box & wrapping, when chosen: its snapshotted fee (already in `total`). */
   giftWrap?: Pick<NonNullable<OrderSchema["giftWrap"]>, "fee" | "quantity" | "unitFee">;
   total: Money;
+  /** The message that goes with a gift, when the order has one. */
+  giftMessage?: string;
   fulfilment: {
     mode: "DELIVERY" | "PICKUP";
     fee: Money;
     zone?: string;
+    /** Delivery instructions the store recorded for the courier. */
+    deliveryInstructions?: string;
     dispatchBy?: Date;
     promisedWindow?: { from: Date; to: Date };
     addressSnapshot?: {

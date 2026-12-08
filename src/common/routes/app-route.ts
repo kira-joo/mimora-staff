@@ -5,6 +5,8 @@ export const AppRoute = {
   ACCEPT_INVITE: "/accept-invite",
   ORDERS: "/orders",
   ORDER: (id: string) => `/orders/${encodeURIComponent(id)}`,
+  /** The Admin Order Editor: a full page, allowed in every order status. */
+  ORDER_EDIT: (id: string) => `/orders/${encodeURIComponent(id)}/edit`,
   ORDERS_BOARD: "/orders/board",
   /** Printable documents: outside the console shell, so there is no app chrome to hide. */
   PRINT_INVOICE: (orderId: string) => `/print/orders/${encodeURIComponent(orderId)}/invoice`,

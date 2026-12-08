@@ -58,6 +58,10 @@ export interface OrderLine {
   lineTotal: string;
   promotionCode?: string;
   lineDiscount?: string;
+  /** A customer-visible item note (≤ 500), set by staff in the order editor. */
+  note?: string;
+  /** True when staff set this unit price by hand instead of it coming from the catalogue. */
+  priceOverridden?: boolean;
 }
 
 export interface OrderTimelineEntry {
@@ -154,6 +158,8 @@ export interface OrderDetail {
     fee: string;
     zone?: string;
     dispatchBy?: string;
+    /** Delivery instructions for the courier (≤ 500). */
+    deliveryInstructions?: string;
     addressSnapshot?: { recipientName: string; phone: string; addressLine1: string; addressLine2?: string; city: string; governorate: string; postalCode?: string };
     pickupLocationSnapshot?: { name: string; address: string; phone: string };
   };
@@ -168,8 +174,12 @@ export interface OrderDetail {
   timeline: OrderTimelineEntry[];
   /** Absent unless the caller holds Payment.verify. Newest first. */
   paymentProofs?: OrderPaymentProof[];
-  /** The customer's own note from checkout — never written by staff. */
+  /** The order's note: the customer's own words from checkout, which staff can edit in the order editor. */
   notes?: string;
+  /** A customer-visible gift message (≤ 1000). */
+  giftMessage?: string;
+  /** Present when the discount is a staff manual discount instead of a promotion (the two are mutually exclusive). */
+  manualDiscount?: { amount: string; reason?: string };
   /** Carrier and tracking number; `url` is the link frozen when staff entered it. */
   tracking?: OrderTracking;
   /** The carriers staff can choose when shipping (names only; the URL templates are settings). */
@@ -277,7 +287,7 @@ export interface InvoiceDocument {
     address?: { recipientName: string; phone: string; addressLine1: string; addressLine2?: string; city: string; governorate: string; postalCode?: string };
     pickupLocation?: { name: string; address: string; phone: string };
   };
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; unitPrice: string; discount: string; lineTotal: string; imageUrl?: string }>;
+  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; unitPrice: string; discount: string; lineTotal: string; imageUrl?: string; note?: string }>;
   subtotal: string;
   discount: string;
   promotionCode?: string;
@@ -309,10 +319,13 @@ export interface PackingSlipDocument {
   dispatchBy?: string;
   promisedWindow?: { from: string; to: string };
   paymentMethod: string;
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number }>;
+  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; note?: string; imageUrl?: string }>;
   totalUnits: number;
   notes?: string;
   giftWrap?: boolean;
+  /** The customer's gift message, to be written on the card. */
+  giftMessage?: string;
+  deliveryInstructions?: string;
 }
 
 export const getPackingSlipEndpoint: Endpoint<{ params: { id: string }; returnType: PackingSlipDocument }> = {

@@ -44,6 +44,8 @@ export interface InvoiceView {
     lineTotal: Money;
     /** The product's image as of placement (the line's own snapshot), else its current catalog image. Absent when neither exists. */
     imageUrl?: string;
+    /** The note staff attached to this item (customer-visible). Absent when none. */
+    note?: string;
   }>;
   subtotal: Money;
   discount: Money;
@@ -94,7 +96,7 @@ export interface InvoiceSource {
     | "refundedTotal"
     | "giftWrap"
   >;
-  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity" | "unitPrice" | "lineTotal" | "lineDiscount" | "promotionCode"> & { imageUrl?: string }>;
+  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity" | "unitPrice" | "lineTotal" | "lineDiscount" | "promotionCode"> & { imageUrl?: string; note?: string }>;
   /**
    * Fallback thumbnails (by line number) for lines that carry no `imageUrl` snapshot of their own — orders placed before
    * the snapshot existed. The caller resolves them from the catalog; the builder stays pure and the line's snapshot always wins.
@@ -157,6 +159,7 @@ export function buildInvoiceView(source: InvoiceSource): InvoiceView | undefined
           discount: line.lineDiscount ?? ZERO,
           lineTotal: line.lineTotal,
           ...(imageUrl ? { imageUrl } : {}),
+          ...(line.note ? { note: line.note } : {}),
         };
       }),
     subtotal: order.subtotal,

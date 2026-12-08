@@ -1,0 +1,100 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { StoreFormatProvider } from "src/common/format/store-format";
+import { editable } from "./admin-edit-fixtures";
+import { AdminOrderEditor } from "./admin-order-editor";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/orders/x/edit" }));
+
+const render = (order = editable()) =>
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <StoreFormatProvider currency="EGP" timeZone="Africa/Cairo">
+        <AdminOrderEditor editable={order} onReload={async () => undefined} />
+      </StoreFormatProvider>
+    </QueryClientProvider>
+  );
+
+describe("AdminOrderEditor — the order fixture", () => {
+  const html = render();
+
+  it("renders every section with its heading", () => {
+    for (const heading of ["Items (2)", "Gift wrap", "Customer and contact", "Fulfilment", "Discount", "Gift message and notes", "Reason for change", "Summary of changes"]) {
+      expect(html).toContain(heading);
+    }
+  });
+
+  it("shows each line with its thumbnail, a dir=auto name, quantity stepper, price override toggle, note and remove", () => {
+    expect(html).toContain("قميص كتان Linen Shirt");
+    expect(html).toContain('src="https://img.test/shirt.jpg"');
+    expect(html).toContain('data-testid="line-thumb"');
+    expect(html).toContain("Increase quantity of قميص كتان Linen Shirt");
+    expect(html).toContain("Decrease quantity of Cap");
+    expect(html).toContain("Remove Cap");
+    expect(html).toContain("Set the unit price by hand");
+    expect(html).toContain("Item note");
+    expect(html).toContain("Catalogue price");
+    expect(html).toContain("Change variant");
+    expect(html).toContain('dir="auto"');
+  });
+
+  it("offers the product search and shows both order and payment status", () => {
+    expect(html).toContain("Add a product");
+    expect(html).toContain("Search products by name");
+    expect(html).toContain("Placed");
+    expect(html).toContain("Partially paid");
+  });
+
+  it("starts with review available only after a change: Save is disabled before any review", () => {
+    expect(html).toContain("Review changes");
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>[^<]*(<[^>]*>)*Save changes/);
+    expect(html).toContain("No changes yet.");
+  });
+
+  it("fulfilment: delivery with mode switch, zone select, address form, fee override and instructions", () => {
+    expect(html).toContain("How the customer receives the order");
+    expect(html).toContain("Delivery zone");
+    expect(html).toContain("Delivery address");
+    expect(html).toContain("Recipient name");
+    expect(html).toContain("Set the delivery fee by hand");
+    expect(html).toContain("Delivery instructions");
+    expect(html).not.toContain("Pickup location");
+  });
+
+  it("shows no mode switch when the status cannot change mode, and says why", () => {
+    const out = render(editable({ modeChangeAllowed: false, status: "SHIPPED", stockAdjusts: false }));
+    expect(out).not.toContain("How the customer receives the order");
+    expect(out).toContain("cannot change once the order is in this status");
+  });
+
+  it("an order whose status holds no stock gets the informational note: no stock movement, no money charged or refunded", () => {
+    const out = render(editable({ status: "DELIVERED", stockAdjusts: false }));
+    expect(out).toContain('data-testid="status-note"');
+    expect(out).toContain("Delivered");
+    expect(out).toMatch(/stock will not be adjusted, no money is charged or refunded/);
+    expect(html).not.toContain('data-testid="status-note"');
+  });
+
+  it("a cancelled order can still be edited", () => {
+    const out = render(editable({ status: "CANCELLED", stockAdjusts: false }));
+    expect(out).toContain("Cancelled");
+    expect(out).toContain("Review changes");
+  });
+
+  it("gift wrap unavailable and not on the order: the toggle is disabled and says why", () => {
+    const o = editable();
+    o.options.giftWrap = { available: false };
+    const out = render(o);
+    expect(out).toContain("not offering gift wrap");
+  });
+
+  it("an existing hand-set price shows the marker and an open price field", () => {
+    const o = editable();
+    o.current.lines[0].priceOverridden = true;
+    o.current.lines[0].unitPrice = "80.00";
+    const out = render(o);
+    expect(out).toContain("Price set by staff");
+    expect(out).toContain('value="80.00"');
+  });
+});

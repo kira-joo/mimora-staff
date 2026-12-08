@@ -188,6 +188,8 @@ export class OrderSchema {
           required: false,
         },
         zone: { type: String, required: false },
+        /** Staff-written delivery instructions ("call before arriving", "leave with the neighbour"); customer-visible. Set only by the Admin Order Editor. */
+        deliveryInstructions: { type: String, required: false },
         /** Informational reference to the `DeliveryZone` the snapshot above was resolved from at placement time — never re-read; a zone changing or being soft-deleted later must not alter this order. */
         zoneId: { type: mongoose.Schema.Types.ObjectId, required: false },
         fee: moneyDoubleField({ required: true }),
@@ -230,6 +232,7 @@ export class OrderSchema {
       phone: string;
     };
     zone?: string;
+    deliveryInstructions?: string;
     zoneId?: mongoose.Types.ObjectId;
     fee: Money;
     dispatchBy?: Date;
@@ -554,6 +557,32 @@ export class OrderSchema {
     type: "PERCENT" | "FIXED" | "FREE_SHIPPING";
     value?: Money;
   };
+
+  /**
+   * The message that goes with a gift (customer-visible; on the packing slip and both order pages, not on the invoice).
+   * Written only by the Admin Order Editor; absent when none was given. At most 1000 characters.
+   */
+  @MongoField({ type: String, required: false, maxlength: 1000 })
+  giftMessage?: string;
+
+  /**
+   * A staff-granted discount of a fixed amount, present INSTEAD of `appliedPromotion` (the two are mutually
+   * exclusive): the amount actually taken off the subtotal (never more than the subtotal), why, who and when. Written
+   * only by the Admin Order Editor. `discount` carries the same amount; this records that it was a staff decision.
+   */
+  @MongoField({
+    type: new mongoose.Schema(
+      {
+        amount: moneyDoubleField({ required: true }),
+        reason: { type: String, required: false },
+        by: { type: mongoose.Schema.Types.ObjectId, required: true },
+        at: { type: Date, required: true },
+      },
+      { _id: false }
+    ),
+    required: false,
+  })
+  manualDiscount?: { amount: Money; reason?: string; by: mongoose.Types.ObjectId; at: Date };
 }
 
 // Forward declaration
@@ -644,6 +673,14 @@ export class OrderLineSchema {
 
   @MongoField(moneyDoubleField({ defaultZero: true }))
   lineDiscount!: Money;
+
+  /** A note staff attached to this item ("engrave: Sara"); customer-visible, printed on the packing slip and invoice. At most 500 characters. */
+  @MongoField({ type: String, required: false, maxlength: 500 })
+  note?: string;
+
+  /** True when staff set this line's unit price by hand instead of taking the catalog price (Admin Order Editor). */
+  @MongoField({ type: Boolean, required: false })
+  priceOverridden?: boolean;
 }
 
 // Forward declaration

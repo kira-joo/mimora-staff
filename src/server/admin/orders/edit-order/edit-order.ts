@@ -1,66 +1,31 @@
-import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
 import { resolveSession, withTransaction } from "@kira-joo/backend-toolkit-mongoose";
-import { SortOrder, ZERO, sum, type Money } from "@kira-joo/toolkit-common";
+import { SortOrder, ZERO, sum } from "@kira-joo/toolkit-common";
 import { maintainProductListingRollup } from "../../../catalog/rollups/maintain-product-listing";
 import { toEvaluablePromotion } from "../../../commerce/promotion-evaluable";
 import { OrderLineModel, type OrderLineSchema, type OrderSchema } from "../../../commerce/order.schema";
 import { appendOrderTimelineEntry } from "../../../commerce/order-timeline";
 import { getStoreDefaultLocale } from "../../../content/default-locale";
-import { activityLogRepository, orderLineRepository, orderRepository, promotionRepository, stockMovementRepository } from "../../../core/repositories";
+import { activityLogRepository, orderLineRepository, orderRepository, promotionRepository } from "../../../core/repositories";
 import { backOffBeforeRetry, CONTENDED_MAX_RETRIES } from "../../../core/transactions/contention-backoff";
 import type { WithTimestamps } from "../../../core/with-timestamps";
 import { recordSaleMovements, releaseStock, reserveStock } from "../../../engines/order-placement/reserve-stock";
 import { calculatePricing } from "../../../engines/pricing/calculate-pricing";
 import { evaluatePromotion } from "../../../engines/promotions/evaluate-promotion";
-import { isPolicyOrder, paymentSummary, policyPaymentStatus } from "../../../engines/payment-policy/payment-policy";
+import { isPolicyOrder } from "../../../engines/payment-policy/payment-policy";
 import { meetsOrderMinimum } from "../../../engines/shipping/resolve-shipping";
 import type { OrderEditDraftDto, SaveOrderEditDto } from "../../dto/edit-order.dto";
 import { currentDeliveryZone, loadEditFulfilment, priceEditFulfilment } from "./delivery";
+import { amount, editedPaymentStatus, hash, holdsStock, paymentBlock, verifyReservation as verifyLedger } from "./edit-order-shared";
 import { priceEditLines, type RevisedLine } from "./line-pricing";
-
-const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /**
  * Every order can be edited, in every status, whatever its payment method or payment state — the edit changes the
- * order record and its totals, never money that moved. What it may TOUCH depends on how far the order has got:
- *
- * - Only an order that still holds its stock and whose goods have not left (these statuses) moves stock: additions are
- *   reserved, removals released, the sale movements and listing rollups follow. For SHIPPED, IN_TRANSIT, DELIVERED,
- *   COLLECTED and CANCELLED the lines and totals change on the order alone — the goods are with the customer (or the
- *   stock was already returned when it was cancelled), so there is nothing to reserve or release.
- * - Those same statuses never re-date the order: `dispatchBy` and `promisedWindow` are history once it has left.
+ * order record and its totals, never money that moved. What it may TOUCH depends on how far the order has got
+ * (`holdsStock`, edit-order-shared.ts): only an order that still holds its stock moves stock, and the statuses that
+ * do not hold it are never re-dated.
  */
-const STOCK_EDIT_STATUSES: readonly OrderSchema["status"][] = ["PLACED", "CONFIRMED", "PROCESSING", "READY_FOR_PICKUP"];
-
-const holdsStock = (status: OrderSchema["status"]): boolean => STOCK_EDIT_STATUSES.includes(status);
-
-/** Money amount as the wire carries it, or `undefined` when the order does not carry one. */
-const amount = (value: Money | null | undefined): Money => value ?? ZERO;
-
-/**
- * The payment picture of an order placed under the payment policy — before and after an edit, so the console can say
- * what is now outstanding. `undefined` for a legacy order, which has none. `amountReceived` is never touched by an edit.
- */
-function paymentBlock(order: Pick<OrderSchema, "total" | "payment">, status: OrderSchema["payment"]["status"]) {
-  const amountReceived = amount(order.payment.amountReceived);
-  const summary = paymentSummary({ total: order.total, amountReceived });
-  return {
-    paymentStatus: status,
-    amountReceived: amountReceived.toFixed(2),
-    remainingBalance: summary.remainingBalance.toFixed(2),
-    overpaid: summary.overpaid.toFixed(2),
-  };
-}
-
-/** The payment status the edit leaves: it follows the verified money against the new total when that can change. */
-function editedPaymentStatus(order: OrderSchema, nextTotal: Money): OrderSchema["payment"]["status"] {
-  const settled = order.payment.status === "PARTIALLY_PAID" || order.payment.status === "VERIFIED";
-  return settled
-    ? policyPaymentStatus({ hasPendingProof: false, amountReceived: amount(order.payment.amountReceived), total: nextTotal, lastProofRejected: false })
-    : order.payment.status;
-}
 
 async function loadEditable(id: string) {
   const order = await orderRepository.findOne({ where: { _id: id }, lean: true });
@@ -175,20 +140,8 @@ export async function previewOrderEdit(id: string, draft: OrderEditDraftDto, now
   return withTransaction(async (tx) => tx.complete((await prepare(id, draft, now)).quote));
 }
 
-async function verifyReservation(order: OrderSchema, previous: OrderLineSchema[], priced: Awaited<ReturnType<typeof priceEditLines>>) {
-  const changes = [...priced.additions, ...priced.releases];
-  if (!changes.length) return;
-  const movements = await stockMovementRepository.findAll({
-    where: { orderId: order._id, variantId: { $in: changes.map((entry) => entry.variantId) } },
-    select: { variantId: true, delta: true }, lean: true,
-  });
-  const balances = new Map<string, number>();
-  for (const entry of movements) balances.set(String(entry.variantId), (balances.get(String(entry.variantId)) ?? 0) - entry.delta);
-  for (const { variantId } of changes) {
-    const quantity = previous.find((line) => String(line.variantId) === String(variantId))?.quantity ?? 0;
-    if ((balances.get(String(variantId)) ?? 0) !== quantity) throw new ConflictError("The original stock deductions cannot be verified for this order.");
-  }
-}
+const verifyReservation = (order: OrderSchema, previous: OrderLineSchema[], priced: Awaited<ReturnType<typeof priceEditLines>>) =>
+  verifyLedger(order, previous, [...priced.additions, ...priced.releases]);
 
 async function writeLines(order: OrderSchema, previous: OrderLineSchema[], lines: RevisedLine[]) {
   const session = resolveSession();

@@ -24,20 +24,26 @@ export interface PackingSlipView {
   dispatchBy?: Date;
   promisedWindow?: { from: Date; to: Date };
   paymentMethod: string;
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number }>;
+  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; imageUrl?: string; /** The note staff attached to this item. */ note?: string }>;
   totalUnits: number;
   /** The customer's checkout note — a packer needs "gift, no price tag" and "leave with the neighbour". */
   notes?: string;
   /** The customer chose gift box & wrapping — the packer must wrap this order. */
   giftWrap?: boolean;
+  /** The message that goes with the gift. */
+  giftMessage?: string;
+  /** Staff-written delivery instructions for the courier. */
+  deliveryInstructions?: string;
 }
 
 export interface PackingSlipSource {
-  order: Pick<OrderSchema, "orderNumber" | "placedAt" | "status" | "guestName" | "guestPhone" | "fulfilment" | "payment" | "notes" | "giftWrap">;
-  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity">>;
+  order: Pick<OrderSchema, "orderNumber" | "placedAt" | "status" | "guestName" | "guestPhone" | "fulfilment" | "payment" | "notes" | "giftWrap" | "giftMessage">;
+  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity"> & { imageUrl?: string; note?: string }>;
+  /** Fallback thumbnails (by line number) for lines with no `imageUrl` snapshot of their own — the line's snapshot always wins. */
+  lineImages?: ReadonlyMap<number, string>;
 }
 
-export function buildPackingSlip({ order, lines }: PackingSlipSource): PackingSlipView {
+export function buildPackingSlip({ order, lines, lineImages }: PackingSlipSource): PackingSlipView {
   const address = order.fulfilment.addressSnapshot;
   const sorted = [...lines].sort((a, b) => a.lineNumber - b.lineNumber);
 
@@ -52,9 +58,17 @@ export function buildPackingSlip({ order, lines }: PackingSlipSource): PackingSl
     dispatchBy: order.fulfilment.dispatchBy,
     promisedWindow: order.fulfilment.promisedWindow,
     paymentMethod: order.payment.method,
-    lines: sorted.map((line) => ({ lineNumber: line.lineNumber, sku: line.sku, productName: line.productName, variantDescription: line.variantDescription, quantity: line.quantity })),
+    lines: sorted.map((line) => {
+      const imageUrl = line.imageUrl || lineImages?.get(line.lineNumber);
+      return {
+        lineNumber: line.lineNumber, sku: line.sku, productName: line.productName, variantDescription: line.variantDescription, quantity: line.quantity,
+        ...(imageUrl ? { imageUrl } : {}), ...(line.note ? { note: line.note } : {}),
+      };
+    }),
     totalUnits: sorted.reduce((sum, line) => sum + line.quantity, 0),
     ...(order.notes ? { notes: order.notes } : {}),
     ...(order.giftWrap ? { giftWrap: true } : {}),
+    ...(order.giftMessage ? { giftMessage: order.giftMessage } : {}),
+    ...(order.fulfilment.deliveryInstructions ? { deliveryInstructions: order.fulfilment.deliveryInstructions } : {}),
   };
 }

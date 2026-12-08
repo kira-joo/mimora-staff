@@ -14,8 +14,10 @@ export const GET = createGetRoute({
     }
     const product = await productRepository.findOne({ where: { _id: query.productId, lifecycle: "published" } });
     const variants = await variantRepository.findAll({ where: { productId: product._id, discontinued: { $ne: true } } });
+    // The same primary image placement snapshots onto a new order line, so the editor shows it before saving.
+    const imageUrl = (product.images?.[0] ?? product.listing?.primaryImage)?.secureUrl;
     return { data: [], variants: variants.map((variant) => ({
-      id: String(variant._id), sku: variant.sku, price: variant.price.toFixed(2), stock: variant.stock,
+      id: String(variant._id), sku: variant.sku, price: variant.price.toFixed(2), stock: variant.stock, ...(imageUrl ? { imageUrl } : {}),
       options: variant.optionValues.map((option) => {
         const label = product.optionAxes?.find((axis) => axis.key === option.key)?.values?.find((value) => value.key === option.value)?.label;
         return label ?? { ar: option.value, en: option.value };

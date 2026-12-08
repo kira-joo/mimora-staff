@@ -49,3 +49,18 @@ export async function resolveLineProducts(lines: LineRef[]): Promise<Map<number,
   }
   return result;
 }
+
+/**
+ * Thumbnails (by line number) for the lines that carry no `imageUrl` snapshot of their own — orders placed before it
+ * existed — read from the catalog as it is today: a display fallback only, the snapshot always wins. One batched
+ * `resolveLineProducts` for all such lines, and no query at all when every line has its own snapshot. A deleted product
+ * yields no entry, and that line shows a placeholder.
+ */
+export async function resolveMissingLineImages(lines: ReadonlyArray<LineRef & { imageUrl?: string }>): Promise<Map<number, string>> {
+  const missing = lines.filter((line) => !line.imageUrl);
+  const images = new Map<number, string>();
+  if (missing.length === 0) return images;
+  const products = await resolveLineProducts(missing.map(({ lineNumber, variantId, productId }) => ({ lineNumber, variantId, productId })));
+  for (const [lineNumber, product] of products) if (product.imageUrl) images.set(lineNumber, product.imageUrl);
+  return images;
+}

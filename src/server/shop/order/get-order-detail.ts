@@ -1,6 +1,7 @@
 import { readOrderLines } from "../../commerce/read-order-lines";
 import { SortOrder } from "@kira-joo/toolkit-common";
 import { fulfilmentSettingsRepository, paymentProofRepository, variantRepository } from "../../core/repositories";
+import { resolveMissingLineImages } from "../../admin/orders/resolve-line-products";
 import { canCustomerCancel } from "../../engines/order-state/order-state-machine";
 import { orderOwnerFilter, type OrderOwner } from "./order-access";
 import { buildPaymentView } from "./payment-view";
@@ -35,6 +36,9 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
     for (const variant of variants) productIdByVariant.set(variant._id.toString(), variant.productId.toString());
   }
 
+  // The line's own image snapshot, else the product's current image (one batched read, none when every line has a snapshot).
+  const lineImages = await resolveMissingLineImages(lines);
+
   // Derive canCancel — requires fulfilment settings for the time window
   const fulfilmentSettings = await fulfilmentSettingsRepository.findOne({ where: {}, skipThrowError: true });
   const cancelWindowMinutes = fulfilmentSettings?.customerCancelWindowMinutes ?? 30;
@@ -64,16 +68,20 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
       quantity: line.quantity,
       unitPrice: line.unitPrice,
       lineTotal: line.lineTotal,
+      ...(line.note ? { note: line.note } : {}),
+      ...((line.imageUrl || lineImages.get(line.lineNumber)) ? { imageUrl: line.imageUrl || lineImages.get(line.lineNumber) } : {}),
     })),
     subtotal: order.subtotal,
     discount: order.discount,
     tax: order.tax,
     ...(order.giftWrap ? { giftWrap: { fee: order.giftWrap.fee, quantity: order.giftWrap.quantity, unitFee: order.giftWrap.unitFee } } : {}),
     total: order.total,
+    ...(order.giftMessage ? { giftMessage: order.giftMessage } : {}),
     fulfilment: {
       mode: order.fulfilment.mode,
       fee: order.fulfilment.fee,
       zone: order.fulfilment.zone,
+      ...(order.fulfilment.deliveryInstructions ? { deliveryInstructions: order.fulfilment.deliveryInstructions } : {}),
       dispatchBy: order.fulfilment.dispatchBy,
       promisedWindow: order.fulfilment.promisedWindow,
       addressSnapshot: order.fulfilment.addressSnapshot,

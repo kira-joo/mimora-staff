@@ -47,7 +47,7 @@ export const MONEY_FIELDS = {
   products: ["listing.minActivePrice", "listing.maxActivePrice", "listing.compareAtPrice"],
   deliveryzones: ["fee", "minimumOrder"],
   fulfilmentsettings: ["orderMinimum", "flatShippingFee", "giftWrapFee"],
-  orders: ["subtotal", "discount", "tax", "total", "refundedTotal", "fulfilment.fee", "payment.refund.amount", "appliedPromotion.value", "giftWrap.fee", "giftWrap.unitFee", "payment.depositRequired", "payment.amountReceived"],
+  orders: ["subtotal", "discount", "tax", "total", "refundedTotal", "fulfilment.fee", "payment.refund.amount", "appliedPromotion.value", "giftWrap.fee", "giftWrap.unitFee", "manualDiscount.amount", "payment.depositRequired", "payment.amountReceived"],
   paymentproofs: ["amountClaimed", "amountVerified"],
   orderlines: ["unitPrice", "lineTotal", "unitCost", "lineDiscount"],
   returns: ["refundAmount"],

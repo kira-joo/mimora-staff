@@ -8,10 +8,11 @@ import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
 import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/status-signal";
 import { ORDER_STATUS, TONE_VAR, paymentMethodLabel } from "src/features/status/status-vocabulary";
-import { EditOrderAction } from "./edit-order-dialog";
+import { EditOrderLink } from "./admin-edit/edit-order-link";
 import { OrderActions } from "./order-actions";
 import { CopyGuestOrderLink } from "./copy-guest-order-link";
 import { OrderDocuments } from "./order-documents";
+import { DiscountLabel, LineNote, PriceSetByStaff, TextBlock } from "./order-edit-details";
 import { OrderLineItem } from "./order-line-item";
 import { TrackingPanel } from "./tracking-panel";
 import { OrderPaymentActions } from "src/features/payments/order-payment-actions";
@@ -34,7 +35,7 @@ export function OrderDetailView({ id }: { id: string }) {
   );
 }
 
-function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () => void }) {
+export function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () => void }) {
   const format = useStoreFormat();
   const tone = TONE_VAR[ORDER_STATUS[order.status]?.tone ?? "neutral"];
   const deposit = depositFieldsOf(order.payment);
@@ -44,7 +45,7 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
       title={<span className="st-figure text-[20px] font-semibold">{order.orderNumber}</span>}
       description={`Placed ${format.dateTime(order.placedAt)} · ${order.fulfilment.mode === "DELIVERY" ? "Delivery" : "Pickup"}`}
       backRoute={{ path: AppRoute.ORDERS, label: "Orders" }}
-      actions={<div className="flex flex-wrap gap-2"><EditOrderAction order={order} onChanged={onChanged} /><OrderActions order={order} onChanged={onChanged} /></div>}
+      actions={<div className="flex flex-wrap gap-2"><EditOrderLink orderId={order._id} /><OrderActions order={order} onChanged={onChanged} /></div>}
     >
       <div className="mb-5">
         <OrderDocuments order={order} />
@@ -88,10 +89,14 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
                     <tr key={line.lineNumber} className="border-b border-[var(--st-line)] last:border-0">
                       <td className="py-2.5 pe-3">
                         <OrderLineItem line={line} />
+                        <LineNote note={line.note} />
                       </td>
                       <td className="st-figure whitespace-nowrap py-2.5 pe-3">{line.sku}</td>
                       <td className="st-figure py-2.5 pe-3 text-end">{line.quantity}</td>
-                      <td className="st-figure py-2.5 pe-3 text-end">{format.money(line.unitPrice)}</td>
+                      <td className="st-figure py-2.5 pe-3 text-end">
+                        {format.money(line.unitPrice)}
+                        <PriceSetByStaff line={line} />
+                      </td>
                       <td className="st-figure py-2.5 text-end">{format.money(line.lineTotal)}</td>
                     </tr>
                   ))}
@@ -103,7 +108,9 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
               <dd className="st-figure text-end text-[var(--st-ink)]">{format.money(order.subtotal)}</dd>
               {Number(order.discount) > 0 ? (
                 <>
-                  <dt>Discount</dt>
+                  <dt>
+                    <DiscountLabel manualDiscount={order.manualDiscount} />
+                  </dt>
                   <dd className="st-figure text-end text-[var(--st-ink)]">−{format.money(order.discount)}</dd>
                 </>
               ) : null}
@@ -200,6 +207,11 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
                   <span dir="auto">{order.fulfilment.pickupLocationSnapshot.name}</span>
                 </Row>
               ) : null}
+              {order.fulfilment.deliveryInstructions ? (
+                <Row label="Instructions">
+                  <TextBlock text={order.fulfilment.deliveryInstructions} testId="delivery-instructions" />
+                </Row>
+              ) : null}
               <Row label="Dispatch by">{format.dateTime(order.fulfilment.dispatchBy)}</Row>
             </dl>
           </Panel>
@@ -230,13 +242,16 @@ function OrderRecord({ order, onChanged }: { order: OrderDetail; onChanged: () =
               <PaymentProofs orderNumber={order.orderNumber} proofs={order.paymentProofs} />
             </Panel>
           ) : null}
+          {order.giftMessage ? (
+            <Panel title="Gift message">
+              <TextBlock text={order.giftMessage} testId="gift-message" />
+            </Panel>
+          ) : null}
           {order.notes ? (
-            // The customer's own note from checkout. Staff never write to it — their reasons are on the timeline —
-            // so the panel says whose words these are.
-            <Panel title="Customer note">
-              <p dir="auto" className="whitespace-pre-line">
-                {order.notes}
-              </p>
+            // The customer's own note from checkout, which staff can now correct in the order editor; the reason for
+            // any such change is on the timeline.
+            <Panel title="Order notes">
+              <TextBlock text={order.notes} />
             </Panel>
           ) : null}
         </div>

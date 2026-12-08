@@ -1,9 +1,10 @@
 "use client";
 
 import { getApiErrorStatusCode, useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
-import { getPackingSlipEndpoint } from "src/api/orders.endpoints";
+import { getPackingSlipEndpoint, type PackingSlipDocument } from "src/api/orders.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { InvoiceLineThumb } from "./invoice-line-thumb";
 import { packingSlipPaymentLine } from "./payment-lines";
 import { PrintMessage, PrintSheet } from "./print-sheet";
 
@@ -11,15 +12,22 @@ const HEADING = { fontSize: "9pt", textTransform: "uppercase", letterSpacing: "0
 
 /** The printable packing slip: what goes in the box and where it goes. No prices, by design — see the server's `buildPackingSlip`. */
 export function PackingSlipPage({ orderId }: { orderId: string }) {
-  const format = useStoreFormat();
   const query = useRequesterQuery({ endpoint: getPackingSlipEndpoint, options: { params: { id: orderId } } });
   if (query.isLoading) return <PrintMessage title="Packing slip">Loading the packing slip…</PrintMessage>;
   if (query.isError || !query.data) return <PrintMessage title="Packing slip">{getApiErrorStatusCode(query.error) === 404 ? "This order does not exist." : "The packing slip could not be loaded."}</PrintMessage>;
-  const slip = query.data;
+  return (
+    <PrintSheet backHref={AppRoute.ORDER(orderId)} backLabel="Order">
+      <PackingSlipBody slip={query.data} />
+    </PrintSheet>
+  );
+}
+
+export function PackingSlipBody({ slip }: { slip: PackingSlipDocument }) {
+  const format = useStoreFormat();
   const paymentLine = packingSlipPaymentLine(slip.paymentMethod);
 
   return (
-    <PrintSheet backHref={AppRoute.ORDER(orderId)} backLabel="Order">
+    <>
       <header style={{ display: "flex", justifyContent: "space-between", gap: "12pt", alignItems: "flex-start" }}>
         <div>
           <h1 style={{ fontSize: "12pt", fontWeight: 600, margin: 0, textTransform: "uppercase", letterSpacing: "0.08em" }}>Packing slip</h1>
@@ -107,14 +115,24 @@ export function PackingSlipPage({ orderId }: { orderId: string }) {
                 <span aria-hidden="true" style={{ display: "inline-block", width: "11pt", height: "11pt", border: "1.5px solid var(--st-ink)" }} />
               </td>
               <td>
-                <span dir="auto" style={{ fontWeight: 500 }}>
-                  {line.productName}
-                </span>
-                {line.variantDescription ? (
-                  <span dir="auto" style={{ display: "block" }}>
-                    {line.variantDescription}
-                  </span>
-                ) : null}
+                <div className="line-item">
+                  <InvoiceLineThumb src={line.imageUrl} />
+                  <div className="line-item-text">
+                    <span dir="auto" style={{ display: "block", fontWeight: 500 }}>
+                      {line.productName}
+                    </span>
+                    {line.variantDescription ? (
+                      <span dir="auto" style={{ display: "block" }}>
+                        {line.variantDescription}
+                      </span>
+                    ) : null}
+                    {line.note ? (
+                      <span dir="auto" data-testid="slip-line-note" style={{ display: "block", marginTop: "2pt", whiteSpace: "pre-line", fontWeight: 600 }}>
+                        Note: {line.note}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
               </td>
               <td className="st-figure" style={{ whiteSpace: "nowrap" }}>
                 {line.sku}
@@ -144,14 +162,32 @@ export function PackingSlipPage({ orderId }: { orderId: string }) {
         </section>
       ) : null}
 
+      {slip.giftMessage ? (
+        <section style={{ marginTop: "16pt", border: "2px solid var(--st-ink)", padding: "8pt" }}>
+          <h2 style={HEADING}>Gift message — write on the card</h2>
+          <p dir="auto" data-testid="slip-gift-message" style={{ margin: 0, whiteSpace: "pre-line" }}>
+            {slip.giftMessage}
+          </p>
+        </section>
+      ) : null}
+
+      {slip.deliveryInstructions ? (
+        <section style={{ marginTop: "16pt", border: "1.5px solid var(--st-ink)", padding: "8pt" }}>
+          <h2 style={HEADING}>Delivery instructions</h2>
+          <p dir="auto" data-testid="slip-delivery-instructions" style={{ margin: 0, whiteSpace: "pre-line" }}>
+            {slip.deliveryInstructions}
+          </p>
+        </section>
+      ) : null}
+
       {slip.notes ? (
         <section style={{ marginTop: "16pt", border: "1.5px solid var(--st-ink)", padding: "8pt" }}>
-          <h2 style={HEADING}>Customer note</h2>
+          <h2 style={HEADING}>Order notes</h2>
           <p dir="auto" style={{ margin: 0, whiteSpace: "pre-line" }}>
             {slip.notes}
           </p>
         </section>
       ) : null}
-    </PrintSheet>
+    </>
   );
 }

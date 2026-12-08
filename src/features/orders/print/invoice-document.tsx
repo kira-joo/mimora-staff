@@ -161,6 +161,11 @@ export function InvoiceBody({ invoice }: { invoice: InvoiceDocument }) {
                           {line.variantDescription}
                         </span>
                       ) : null}
+                      {line.note ? (
+                        <span dir="auto" data-testid="invoice-line-note" style={{ display: "block", marginTop: "2pt", whiteSpace: "pre-line", fontStyle: "italic" }}>
+                          {line.note}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </td>

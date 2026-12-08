@@ -72,7 +72,7 @@ export async function priceEditLines(previous: OrderLineSchema[], target: DraftL
   return { lines, products, variants, additions, releases };
 }
 
-function editLineSnapshot(product: ProductSchema, variant: VariantSchema, locale: "ar" | "en") {
+export function editLineSnapshot(product: ProductSchema, variant: VariantSchema, locale: "ar" | "en") {
   const productName = resolveLocalized(product.name, locale);
   const variantDescription = variant.optionValues.map((option) => {
     const label = product.optionAxes?.find((axis) => axis.key === option.key)?.values?.find((value) => value.key === option.value)?.label;

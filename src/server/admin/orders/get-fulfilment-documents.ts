@@ -3,13 +3,14 @@ import { orderSnapshotOptions, readOrderLines } from "../../commerce/read-order-
 import { NotFoundError } from "@kira-joo/backend-toolkit-core";
 import { SortOrder } from "@kira-joo/toolkit-common";
 import { orderLineRepository, orderRepository } from "../../core/repositories";
+import { resolveMissingLineImages } from "./resolve-line-products";
 import { buildPackingSlip, type PackingSlipView } from "../../engines/fulfilment-documents/packing-slip";
 import { buildPickingList, type PickingListView } from "../../engines/fulfilment-documents/picking-list";
 
 /** A printable packing slip for one order. 404 for an unknown order. */
 export async function getPackingSlip(orderId: string): Promise<PackingSlipView> {
   const { order, lines } = await readOrderLines({ _id: orderId });
-  return buildPackingSlip({ order, lines });
+  return buildPackingSlip({ order, lines, lineImages: await resolveMissingLineImages(lines) });
 }
 
 /**

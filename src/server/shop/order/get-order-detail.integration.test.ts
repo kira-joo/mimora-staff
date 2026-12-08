@@ -125,6 +125,32 @@ describe("getOrderDetail", () => {
 
     expect(result.payment.method).toBe("TRANSFER");
     expect(result.payment.status).toBe("AWAITING_PAYMENT");
+
+    // The Admin Order Editor's additions are additive: an order that was never edited exposes none of them.
+    expect(result).not.toHaveProperty("giftMessage");
+    expect(result.fulfilment).not.toHaveProperty("deliveryInstructions");
+    expect(result.lines[0]).not.toHaveProperty("note");
+    expect(result.lines[0]).not.toHaveProperty("imageUrl");
+  });
+
+  it("exposes the gift message, delivery instructions, item notes and each line's image (snapshot first) once the store has set them", async () => {
+    const customer = customerIdentity();
+    await createFulfilmentSettings();
+    const order = await OrderModel.create({
+      orderNumber: "ORD-006002", idempotencyKey: "ORD-006002", customerId: customer._id, status: "PLACED", placedAt: new Date(),
+      subtotal: new Decimal("50.00"), total: new Decimal("50.00"), giftMessage: "Happy birthday",
+      fulfilment: { mode: "DELIVERY", fee: new Decimal("0"), deliveryInstructions: "Call first", addressSnapshot: { recipientName: "J", phone: "555", addressLine1: "1", city: "C", governorate: "G" } },
+      payment: { method: "TRANSFER", status: "AWAITING_PAYMENT" },
+    });
+    await OrderLineModel.create({
+      orderId: order._id, lineNumber: 1, variantId: new mongoose.Types.ObjectId(), sku: "SKU-N", productName: "Noted", variantDescription: "Default", quantity: 1,
+      unitPrice: new Decimal("50.00"), lineTotal: new Decimal("50.00"), note: "Engrave: J", imageUrl: "https://img.test/n.jpg",
+    });
+
+    const result = await getOrderDetail({ customer, orderNumber: "ORD-006002", now: new Date() });
+
+    expect(result).toMatchObject({ giftMessage: "Happy birthday", fulfilment: { deliveryInstructions: "Call first" } });
+    expect(result.lines[0]).toMatchObject({ note: "Engrave: J", imageUrl: "https://img.test/n.jpg" });
   });
 
   it("names each line by its own id and the product bought — snapshotted, or resolved through the variant for older lines", async () => {

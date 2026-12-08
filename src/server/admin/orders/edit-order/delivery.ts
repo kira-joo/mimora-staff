@@ -17,6 +17,37 @@ export async function loadEditFulfilment(mode: OrderSchema["fulfilment"]["mode"]
 
 type FulfilmentSetup = Awaited<ReturnType<typeof loadEditFulfilment>>;
 
+type EditZone = FulfilmentSetup["zones"][number];
+
+/**
+ * The one call to the shipping engine both editors make: the fee, lead time, promised window and minimum for a mode
+ * and (for a zone-priced store) one zone, as of `now`. Delivery and pickup are always treated as enabled — the order
+ * is already accepted, and a later switch-off of a mode must not stop staff correcting it.
+ */
+export async function resolveEditShipping(input: { mode: OrderSchema["fulfilment"]["mode"]; settings: NonNullable<FulfilmentSetup["settings"]>; zone?: EditZone; now: Date; maxDaysAhead: number }) {
+  const { mode, settings, zone: selectedZone, now, maxDaysAhead } = input;
+  return resolveShipping({
+    mode,
+    zoneName: selectedZone?.name.en,
+    zones: selectedZone ? [{
+      zone: selectedZone.name.en, fee: selectedZone.fee, estimatedDays: selectedZone.leadDays,
+      estimatedDaysMin: selectedZone.leadDaysMin ?? undefined, minimumOrder: selectedZone.minimumOrder,
+    }] : [],
+    deliveryEnabled: true,
+    pickupEnabled: true,
+    shippingFeeMode: settings.shippingFeeMode,
+    flatShippingFee: settings.flatShippingFee,
+    defaultDispatchLeadDays: settings.defaultDispatchLeadDays,
+    cutoffTime: settings.cutoffTime,
+    placedAt: now,
+    timeZone: storeTimeZone(),
+    operatingHours: await loadOperatingSchedule(),
+    maxDaysAhead,
+    shippingDays: settings.shippingDays ?? undefined,
+    storeWideOrderMinimum: settings.orderMinimum,
+  });
+}
+
 export function currentDeliveryZone(order: OrderSchema, zones: FulfilmentSetup["zones"]) {
   const old = order.fulfilment;
   if (old.zoneId) return zones.find((zone) => String(zone._id) === String(old.zoneId));
@@ -42,26 +73,7 @@ export async function priceEditFulfilment(order: OrderSchema, address: OrderEdit
   }
 
   const zoneChanged = mode === "DELIVERY" && Boolean(selectedZone) && String(selectedZone?._id) !== String(currentDeliveryZone(order, zones)?._id);
-  const shipping = resolveShipping({
-    mode,
-    zoneName: selectedZone?.name.en,
-    zones: selectedZone ? [{
-      zone: selectedZone.name.en, fee: selectedZone.fee, estimatedDays: selectedZone.leadDays,
-      estimatedDaysMin: selectedZone.leadDaysMin ?? undefined, minimumOrder: selectedZone.minimumOrder,
-    }] : [],
-    deliveryEnabled: true,
-    pickupEnabled: true,
-    shippingFeeMode: settings.shippingFeeMode,
-    flatShippingFee: settings.flatShippingFee,
-    defaultDispatchLeadDays: settings.defaultDispatchLeadDays,
-    cutoffTime: settings.cutoffTime,
-    placedAt: now,
-    timeZone: storeTimeZone(),
-    operatingHours: await loadOperatingSchedule(),
-    maxDaysAhead: zoneChanged ? settings.maxDaysAhead : Number.MAX_SAFE_INTEGER,
-    shippingDays: settings.shippingDays ?? undefined,
-    storeWideOrderMinimum: settings.orderMinimum,
-  });
+  const shipping = await resolveEditShipping({ mode, settings, zone: selectedZone, now, maxDaysAhead: zoneChanged ? settings.maxDaysAhead : Number.MAX_SAFE_INTEGER });
   if (!shipping.resolvable) throw new ConflictError("A delivery or pickup estimate could not be calculated.");
 
   const fulfilment = { ...old };

@@ -1,0 +1,209 @@
+"use client";
+
+import { useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
+import { FeatureFilterCombobox } from "@kira-joo/frontend-toolkit-tailwind/combobox";
+import { CustomInput, CustomTextarea } from "@kira-joo/frontend-toolkit-tailwind/inputs";
+import { CustomButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
+import { Minus, Plus, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
+import { listOrderEditVariants, searchOrderEditProducts, type EditCatalogProduct, type EditCatalogVariant } from "src/api/order-admin-edit.endpoints";
+import { useStoreFormat } from "src/common/format/store-format";
+import { LineThumb } from "../order-line-item";
+import {
+  MAX_LINES, MAX_NOTE, addCatalogLine, changeLineVariant, isVariantChanged, removeLine, setLineNote, setLinePrice, setLinePriceOverride, setLineQuantity, stepLineQuantity,
+  type CatalogVariantChoice, type EditorLine,
+} from "./admin-edit-model";
+import { Section, SelectField, ToggleField, type SectionProps } from "./editor-ui";
+
+type Locale = "ar" | "en";
+const localized = (value: { ar: string; en: string }, locale: Locale) => value[locale] || value.en || value.ar;
+/** Product names in the catalogue are bilingual; staff search in either, so both are shown. */
+const bothNames = (name: { ar: string; en: string }) => [name.en, name.ar].filter(Boolean).join(" · ");
+
+function variantChoice(variant: EditCatalogVariant, locale: Locale): CatalogVariantChoice {
+  return { variantId: variant.id, sku: variant.sku, price: variant.price, ...(variant.imageUrl ? { imageUrl: variant.imageUrl } : {}), variantDescription: variant.options.map((option) => localized(option, locale)).join(" / ") };
+}
+
+export function ItemsSection({ draft, update, errors, disabled, locale }: SectionProps & { locale: Locale }) {
+  const empty = draft.lines.length === 0;
+  return (
+    <Section id="items" title={`Items (${draft.lines.length})`} description="Change quantities, swap a variant, set a price by hand, or remove an item. You can remove everything and rebuild the order — at least one item is needed to save.">
+      {errors.lines ? <p role="alert" className="text-[var(--st-status-danger)]">{errors.lines}</p> : null}
+      {empty ? <p className="border border-dashed border-[var(--st-line-strong)] p-4 text-[var(--st-ink-muted)]">No items yet. Add a product below.</p> : null}
+      <ul className="flex flex-col gap-3">
+        {draft.lines.map((line, index) => (
+          <li key={line.key} className="min-w-0 border border-[var(--st-line)] p-4">
+            <LineEditor line={line} index={index} update={update} errors={errors} disabled={disabled} locale={locale} />
+          </li>
+        ))}
+      </ul>
+      <AddProduct disabled={disabled || draft.lines.length >= MAX_LINES} locale={locale} onAdd={(choice) => update((current) => addCatalogLine(current, choice))} />
+    </Section>
+  );
+}
+
+function LineEditor({ line, index, update, errors, disabled, locale }: Pick<SectionProps, "update" | "errors" | "disabled"> & { line: EditorLine; index: number; locale: Locale }) {
+  const { money } = useStoreFormat();
+  const [pickingVariant, setPickingVariant] = useState(false);
+  const quantityId = useId();
+  const name = line.productName || line.sku;
+  const quantityError = errors[`lines.${index}.quantity`];
+  const changed = isVariantChanged(line);
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 items-start gap-3">
+        <LineThumb key={line.imageUrl} src={line.imageUrl} />
+        <div className="min-w-0 flex-1">
+          <p dir="auto" className="break-words font-medium">{name}</p>
+          {line.variantDescription ? <p dir="auto" className="break-words text-[13px] text-[var(--st-ink-muted)]">{line.variantDescription}</p> : null}
+          <p className="text-[13px] text-[var(--st-ink-muted)]">
+            <bdi className="st-figure">{line.sku}</bdi>
+            {changed ? <span className="ms-2 font-medium text-[var(--st-status-pending)]">Variant changed</span> : null}
+            {!line.lineId ? <span className="ms-2 font-medium text-[var(--st-status-confirmed)]">New item</span> : null}
+          </p>
+        </div>
+        <CustomButton variant="outline" onClick={() => update((current) => removeLine(current, line.key))} disabled={disabled} leftIcon={Trash2} aria-label={`Remove ${name}`} className="min-h-11 shrink-0">
+          Remove
+        </CustomButton>
+      </div>
+
+      <div className="grid min-w-0 gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={quantityId} className="font-medium">Quantity</label>
+          <div className="flex items-center gap-1" role="group" aria-label={`Quantity for ${name}`}>
+            <CustomButton variant="outline" onClick={() => update((current) => stepLineQuantity(current, line.key, -1))} disabled={disabled} aria-label={`Decrease quantity of ${name}`} className="size-11 shrink-0 p-0">
+              <Minus aria-hidden="true" className="size-4" />
+            </CustomButton>
+            <input
+              id={quantityId} inputMode="numeric" dir="ltr" value={line.quantity} disabled={disabled}
+              aria-invalid={quantityError ? true : undefined} aria-describedby={quantityError ? `${quantityId}-e` : undefined}
+              onChange={(event) => update((current) => setLineQuantity(current, line.key, event.target.value.replace(/[^\d]/g, "")))}
+              className="st-figure min-h-11 w-16 rounded-md border border-[var(--st-line-strong)] bg-[var(--st-surface)] px-2 text-center focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--st-focus)]"
+            />
+            <CustomButton variant="outline" onClick={() => update((current) => stepLineQuantity(current, line.key, 1))} disabled={disabled} aria-label={`Increase quantity of ${name}`} className="size-11 shrink-0 p-0">
+              <Plus aria-hidden="true" className="size-4" />
+            </CustomButton>
+          </div>
+          {quantityError ? <p id={`${quantityId}-e`} className="text-[13px] text-[var(--st-status-danger)]">{quantityError}</p> : null}
+        </div>
+
+        <div className="flex min-w-0 flex-col">
+          <ToggleField
+            label="Set the unit price by hand"
+            checked={line.priceOverride}
+            disabled={disabled}
+            onChange={(on) => update((current) => setLinePriceOverride(current, line.key, on))}
+            description={priceDescription(line, money)}
+          />
+          {line.priceOverride ? (
+            <CustomInput
+              label="Unit price" inputMode="decimal" dir="ltr" className="st-figure" value={line.unitPrice} disabled={disabled}
+              error={errors[`lines.${index}.unitPrice`]}
+              onChange={(event) => update((current) => setLinePrice(current, line.key, event.target.value))}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <CustomTextarea
+        label="Item note" rows={2} maxLength={MAX_NOTE} dir="auto" value={line.note} disabled={disabled}
+        description="Shown to the customer and printed on the packing slip and invoice."
+        error={errors[`lines.${index}.note`]}
+        onChange={(event) => update((current) => setLineNote(current, line.key, event.target.value))}
+      />
+
+      {line.productId ? (
+        <div className="flex flex-col gap-2">
+          <CustomButton variant="ghost" onClick={() => setPickingVariant((open) => !open)} disabled={disabled} aria-expanded={pickingVariant} className="min-h-11 self-start">
+            {pickingVariant ? "Close variant picker" : "Change variant"}
+          </CustomButton>
+          {pickingVariant ? (
+            <VariantPicker
+              productId={line.productId} locale={locale} currentVariantId={line.variantId} name={name}
+              onPick={(choice) => update((current) => changeLineVariant(current, line.key, { ...choice, productId: line.productId }))}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function priceDescription(line: EditorLine, money: (value: string | undefined) => string): string {
+  const parts: string[] = [];
+  if (line.orderUnitPrice !== undefined && !isVariantChanged(line)) parts.push(`Order price ${money(line.orderUnitPrice)}`);
+  if (line.catalogUnitPrice !== undefined) parts.push(`Catalogue price ${money(line.catalogUnitPrice)}`);
+  if (line.wasOverridden) parts.push("Price set by staff");
+  return parts.join(" · ");
+}
+
+function variantLabel(variant: EditCatalogVariant, locale: Locale, money: (value: string) => string, current: boolean): string {
+  const options = variant.options.map((option) => localized(option, locale)).join(" / ");
+  return [options || variant.sku, variant.sku, money(variant.price), variant.stock > 0 ? `${variant.stock} in stock` : "out of stock", current ? "current" : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * A product's variants, fetched when the picker opens. An out-of-stock variant stays selectable — staff may be
+ * correcting an order on a status that holds no stock, and the server decides (a 409 on save says if stock is short).
+ */
+function VariantPicker({ productId, locale, currentVariantId, name, onPick }: { productId: string; locale: Locale; currentVariantId: string; name: string; onPick: (choice: CatalogVariantChoice) => void }) {
+  const { money } = useStoreFormat();
+  const query = useRequesterQuery({ endpoint: listOrderEditVariants, options: { query: { productId } } });
+  if (query.isLoading) return <p role="status" className="text-[var(--st-ink-muted)]">Loading variants…</p>;
+  if (query.isError || !query.data) return <p role="alert" className="text-[var(--st-status-danger)]">The variants could not be loaded. Close the picker and try again.</p>;
+  const variants = query.data.variants;
+  if (variants.length === 0) return <p className="text-[var(--st-ink-muted)]">This product has no other available variants.</p>;
+  return (
+    <SelectField
+      label={`Variant of ${name}`} value={currentVariantId} placeholder="Choose a variant…"
+      options={variants.map((variant) => ({ value: variant.id, label: variantLabel(variant, locale, money, variant.id === currentVariantId) }))}
+      onChange={(id) => {
+        const variant = variants.find((item) => item.id === id);
+        if (variant) onPick(variantChoice(variant, locale));
+      }}
+    />
+  );
+}
+
+function AddProduct({ disabled, locale, onAdd }: { disabled?: boolean; locale: Locale; onAdd: (choice: CatalogVariantChoice) => void }) {
+  const { money } = useStoreFormat();
+  const headingId = useId();
+  const [product, setProduct] = useState<EditCatalogProduct>();
+  const [variantId, setVariantId] = useState("");
+  const query = useRequesterQuery({ endpoint: listOrderEditVariants, options: { query: { productId: product?._id ?? "" } }, queryOptions: { enabled: Boolean(product) } });
+  const variants = query.data?.variants ?? [];
+  const selected = variants.find((variant) => variant.id === variantId);
+  return (
+    <div role="group" aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t border-[var(--st-line)] pt-4">
+      <h3 id={headingId} className="font-semibold">Add a product</h3>
+      <div className="min-w-0">
+        <FeatureFilterCombobox<EditCatalogProduct, typeof searchOrderEditProducts>
+          endpoint={searchOrderEditProducts} searchQueryKey="search" optionValue="_id" optionLabel={(item) => bothNames(item.name)}
+          placeholder="Search products by name…" emptyMessage="No matching products"
+          onChange={(_, item) => { setProduct(item); setVariantId(""); }}
+        />
+      </div>
+      {product ? (
+        query.isLoading ? <p role="status" className="text-[var(--st-ink-muted)]">Loading variants…</p>
+        : query.isError ? <p role="alert" className="text-[var(--st-status-danger)]">The variants could not be loaded.</p>
+        : (
+          <SelectField
+            label={`Variant of ${localized(product.name, locale)}`} value={variantId} placeholder="Choose a variant…" disabled={disabled}
+            options={variants.map((variant) => ({ value: variant.id, label: variantLabel(variant, locale, money, false) }))}
+            onChange={setVariantId}
+          />
+        )
+      ) : null}
+      <CustomButton
+        variant="outline" disabled={disabled || !selected || !product} className="min-h-11 self-start" leftIcon={Plus}
+        onClick={() => {
+          if (!selected || !product) return;
+          onAdd({ ...variantChoice(selected, locale), productId: product._id, productName: localized(product.name, locale) });
+          setVariantId("");
+        }}
+      >
+        Add to order
+      </CustomButton>
+    </div>
+  );
+}

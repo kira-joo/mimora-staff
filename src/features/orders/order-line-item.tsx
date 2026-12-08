@@ -9,7 +9,7 @@ import { AppRoute } from "src/common/routes/app-route";
 const THUMB = 48;
 
 /** A fixed 48px box, so a missing or failed image never shifts the row. The name sits beside it, hence the empty alt. */
-function LineThumb({ src }: { src?: string }) {
+export function LineThumb({ src }: { src?: string }) {
   const [failed, setFailed] = useState(false);
   return (
     <span

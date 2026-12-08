@@ -99,12 +99,19 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
       lineTotal: line.lineTotal,
       promotionCode: line.promotionCode,
       lineDiscount: line.lineDiscount,
+      /** Staff-written item note (customer-visible) and whether the unit price was set by hand (Admin Order Editor). */
+      ...(line.note ? { note: line.note } : {}),
+      ...(line.priceOverridden ? { priceOverridden: true } : {}),
     })),
     subtotal: order.subtotal,
     discount: order.discount,
     tax: order.tax,
     ...(order.giftWrap ? { giftWrap: { fee: order.giftWrap.fee, quantity: order.giftWrap.quantity, unitFee: order.giftWrap.unitFee } } : {}),
     total: order.total,
+    /** The staff-granted fixed discount, when the order has one instead of a promotion. */
+    ...(order.manualDiscount ? { manualDiscount: { amount: order.manualDiscount.amount, ...(order.manualDiscount.reason ? { reason: order.manualDiscount.reason } : {}) } } : {}),
+    /** The message that goes with a gift (customer-visible). */
+    ...(order.giftMessage ? { giftMessage: order.giftMessage } : {}),
     /** Every refund recorded so far — the payment refund plus refunded returns (`reserveOrderRefund`). */
     refundedTotal: order.refundedTotal ?? ZERO,
     fulfilment: order.fulfilment,

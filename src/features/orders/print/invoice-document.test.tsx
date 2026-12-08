@@ -77,3 +77,19 @@ describe("InvoiceBody — line thumbnails", () => {
     expect(html).not.toMatch(/deposit required/i);
   });
 });
+
+describe("InvoiceBody — item notes", () => {
+  it("prints an item note under the item name, dir=auto, only on the line that has one", () => {
+    const html = render(invoice([line({ note: "بدون ورق هدايا\nno gift paper" }), line({ lineNumber: 2, sku: "SKU-2" })]));
+    expect((html.match(/data-testid="invoice-line-note"/g) ?? []).length).toBe(1);
+    expect(html).toContain("بدون ورق هدايا");
+    expect(html).toContain("no gift paper");
+    expect(html).toMatch(/dir="auto"[^>]*data-testid="invoice-line-note"/);
+    expect(html.indexOf("Blue / M")).toBeLessThan(html.indexOf("بدون ورق هدايا"));
+  });
+
+  it("prints no note block when the line has none", () => {
+    expect(render(invoice([line({})]))).not.toContain("invoice-line-note");
+  });
+});
+
