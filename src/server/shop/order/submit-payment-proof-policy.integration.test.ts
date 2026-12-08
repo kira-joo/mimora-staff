@@ -6,7 +6,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { OrderModel } from "../../commerce/order.schema";
 import { PaymentProofModel } from "../../commerce/payment-proof.schema";
 import { connectToDatabase } from "../../core/db/connect";
-import { requiredDeposit } from "../../engines/payment-policy/payment-policy";
 import { PaymentSettingsModel } from "../../fulfilment/payment-settings.schema";
 import type { CustomerIdentity } from "../../core/auth/resolve-customer";
 import { submitPaymentProof } from "./submit-payment-proof";
@@ -18,7 +17,7 @@ vi.mock("../../core/assets/asset-providers", () => ({ privateAssets: vi.fn() }))
 import { privateAssets } from "../../core/assets/asset-providers";
 
 /**
- * Receipt upload for an order placed under the deposit policy: the customer states an amount, the receipt is stored,
+ * Receipt upload for an order placed under the payment policy: the customer states an amount, the receipt is stored,
  * and NOTHING counts as money until staff verify it. The method's live configuration is not consulted (it was frozen
  * at placement); a legacy order keeps every old rule.
  */
@@ -44,7 +43,7 @@ async function seedOrder(options: { total?: string; paymentStatus?: PaymentStatu
     payment: {
       method: stamped ? "INSTAPAY" : "TRANSFER",
       status: options.paymentStatus ?? "AWAITING_PAYMENT",
-      ...(stamped ? { policy: "DEPOSIT_50_V1", depositRequired: requiredDeposit(toMoney(total)), amountReceived: toMoney(options.received ?? "0") } : {}),
+      ...(stamped ? { policy: "DEPOSIT_50_V1", amountReceived: toMoney(options.received ?? "0") } : {}),
     },
   });
 }

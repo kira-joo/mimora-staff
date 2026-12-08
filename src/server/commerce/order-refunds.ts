@@ -29,7 +29,7 @@ import { OrderModel } from "./order.schema";
  *
  * ## What is refundable
  *
- * An order placed under the deposit policy has only refunded what staff VERIFIED, so its cap is
+ * An order placed under the payment policy has only refunded what staff VERIFIED, so its cap is
  * `payment.amountReceived` — `refundedTotal + amount <= amountReceived`, for payment refunds and return refunds alike
  * (they share this one write). A legacy order carries no `amountReceived`, so `$ifNull` falls back to `total` and its
  * behaviour is exactly what it was. A stamped order that has received nothing has `amountReceived` 0 (written at

@@ -17,7 +17,7 @@ import type { PaymentProofSubmissionView } from "./order.types";
 export type SubmitPaymentProofInput = OrderOwner & {
   orderNumber: string;
   file: ParsedMultipartFile;
-  /** The multipart `amount` field: what the customer says they transferred. Required for an order placed under the deposit policy; ignored for a legacy order. */
+  /** The multipart `amount` field: what the customer says they transferred. Required for an order placed under the payment policy; ignored for a legacy order. */
   amount?: string;
   now: Date;
 };
@@ -47,7 +47,7 @@ function stampedRefusal(order: Pick<OrderSchema, "status" | "payment">): string 
  * - **Legacy (unstamped) order:** the order's payment method is configured, enabled, and `requiresProof` in
  *   `PaymentSettings`, and the payment status allows a transition to `SUBMITTED` — exactly as before. `amount` is
  *   ignored.
- * - **Deposit-policy order:** `amount` is required (a decimal, > 0, at most 2 places, no more than the order total).
+ * - **Payment-policy order:** `amount` is required (a decimal, > 0, at most 2 places, no more than the order total).
  *   Live `PaymentSettings` are NOT consulted — the method was validated and snapshotted at placement, and disabling
  *   it later must not strand an open order. The status must be AWAITING_PAYMENT, REJECTED or PARTIALLY_PAID: one
  *   pending receipt at a time, and none once the order is fully paid, refunded or cancelled.

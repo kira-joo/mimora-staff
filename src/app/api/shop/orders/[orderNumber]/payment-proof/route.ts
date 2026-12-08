@@ -67,7 +67,7 @@ export const POST = createPostRoute({
         ...owner,
         orderNumber: params.orderNumber,
         file,
-        // `amount` is required for an order under the deposit policy (validated in the service, before any upload) and ignored for a legacy one.
+        // `amount` is required for an order under the payment policy (validated in the service, before any upload) and ignored for a legacy one.
         amount: fields.amount,
         now: new Date(),
       });

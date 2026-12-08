@@ -186,9 +186,9 @@ describe("cancelling an order revalidates the listing", () => {
 
   it("staff status -> a transition that holds the stock (CONFIRMED) declares nothing", async () => {
     const order = await placedOrder();
-    // A deposit-policy order is only confirmed once staff have verified its deposit.
+    // A payment-policy order is only confirmed once staff have verified some payment.
     const placed = await OrderModel.findOne({ orderNumber: order.orderNumber }).lean();
-    await OrderModel.updateOne({ _id: placed!._id }, { $set: { "payment.status": "PARTIALLY_PAID", "payment.amountReceived": Number(String(placed!.payment.depositRequired)) } });
+    await OrderModel.updateOne({ _id: placed!._id }, { $set: { "payment.status": "PARTIALLY_PAID", "payment.amountReceived": 10 } });
 
     const response = await owner.call(adminStatus, `/api/admin/orders/${order.orderId}/status`, { method: "PUT", params: { id: order.orderId }, body: { status: "CONFIRMED" } });
 

@@ -17,7 +17,7 @@ export type ProofForCustomerView = Pick<PaymentProofSchema, "submittedAt" | "sta
  * the values frozen on the order at placement, so the payment screen can say
  * "pay X to Y" even after the merchant edits their settings.
  *
- * An order placed under the deposit policy additionally carries the deposit, the verified amount, what is still
+ * An order placed under the payment policy additionally carries the verified amount, what is still
  * outstanding and its proof history (oldest first, `proofs`). A legacy order gets none of those keys.
  */
 export function buildPaymentView(payment: OrderSchema["payment"], total: Money, proofs: readonly ProofForCustomerView[] = []): OrderPaymentView {

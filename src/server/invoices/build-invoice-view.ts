@@ -42,6 +42,8 @@ export interface InvoiceView {
     unitPrice: Money;
     discount: Money;
     lineTotal: Money;
+    /** The product's image as of placement (the line's own snapshot), else its current catalog image. Absent when neither exists. */
+    imageUrl?: string;
   }>;
   subtotal: Money;
   discount: Money;
@@ -54,10 +56,10 @@ export interface InvoiceView {
   tax: { mode: "INCLUDED" | "ADDED"; rate: number; amount: Money };
   total: Money;
   /**
-   * `policy`, `depositRequired`, `amountReceived` and `remainingBalance` (decimal strings) appear only on an order placed
-   * under the deposit policy; a legacy invoice carries `method` and `status` alone.
+   * `policy`, `amountReceived` and `remainingBalance` (decimal strings) appear only on an order placed under a payment
+   * policy; a legacy invoice carries `method` and `status` alone.
    */
-  payment: { method: string; status: OrderSchema["payment"]["status"] } & Partial<Pick<PolicyPaymentFields, "policy" | "depositRequired" | "amountReceived" | "remainingBalance">>;
+  payment: { method: string; status: OrderSchema["payment"]["status"] } & Partial<Pick<PolicyPaymentFields, "policy" | "amountReceived" | "remainingBalance">>;
   refunds: {
     total: Money;
     entries: Array<{ kind: "PAYMENT" | "RETURN"; amount: Money; at?: Date; reference?: string; returnNumber?: string }>;
@@ -92,7 +94,12 @@ export interface InvoiceSource {
     | "refundedTotal"
     | "giftWrap"
   >;
-  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity" | "unitPrice" | "lineTotal" | "lineDiscount" | "promotionCode">>;
+  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity" | "unitPrice" | "lineTotal" | "lineDiscount" | "promotionCode"> & { imageUrl?: string }>;
+  /**
+   * Fallback thumbnails (by line number) for lines that carry no `imageUrl` snapshot of their own — orders placed before
+   * the snapshot existed. The caller resolves them from the catalog; the builder stays pure and the line's snapshot always wins.
+   */
+  lineImages?: ReadonlyMap<number, string>;
   returnRefunds?: readonly InvoiceReturnRefund[];
   /** Only for a signed-in customer's order that carries no guest contact and no delivery recipient (a pickup). Read-time, never frozen. */
   accountContact?: { name?: string; phone?: string; email?: string };
@@ -138,16 +145,20 @@ export function buildInvoiceView(source: InvoiceSource): InvoiceView | undefined
     },
     lines: [...lines]
       .sort((a, b) => a.lineNumber - b.lineNumber)
-      .map((line) => ({
-        lineNumber: line.lineNumber,
-        sku: line.sku,
-        productName: line.productName,
-        variantDescription: line.variantDescription,
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
-        discount: line.lineDiscount ?? ZERO,
-        lineTotal: line.lineTotal,
-      })),
+      .map((line) => {
+        const imageUrl = line.imageUrl || source.lineImages?.get(line.lineNumber);
+        return {
+          lineNumber: line.lineNumber,
+          sku: line.sku,
+          productName: line.productName,
+          variantDescription: line.variantDescription,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          discount: line.lineDiscount ?? ZERO,
+          lineTotal: line.lineTotal,
+          ...(imageUrl ? { imageUrl } : {}),
+        };
+      }),
     subtotal: order.subtotal,
     discount: order.discount ?? ZERO,
     ...(lineWithCode?.promotionCode ? { promotionCode: lineWithCode.promotionCode } : {}),
@@ -168,6 +179,6 @@ function invoicePayment(order: InvoiceSource["order"]): InvoiceView["payment"] {
   return {
     method: order.payment.method,
     status: order.payment.status,
-    ...(fields ? { policy: fields.policy, depositRequired: fields.depositRequired, amountReceived: fields.amountReceived, remainingBalance: fields.remainingBalance } : {}),
+    ...(fields ? { policy: fields.policy, amountReceived: fields.amountReceived, remainingBalance: fields.remainingBalance } : {}),
   };
 }

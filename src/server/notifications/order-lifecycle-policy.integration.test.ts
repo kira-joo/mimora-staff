@@ -6,7 +6,6 @@ import { OrderModel } from "../commerce/order.schema";
 import { PaymentProofModel } from "../commerce/payment-proof.schema";
 import { outboundNotifier } from "../core/notifications";
 import { connectToDatabase } from "../core/db/connect";
-import { requiredDeposit } from "../engines/payment-policy/payment-policy";
 import { NotificationSettingsModel } from "../fulfilment/notification-settings.schema";
 import { StoreProfileModel } from "../content/store-profile.schema";
 import { verifyPayment } from "../admin/payments/verify-payment";
@@ -18,8 +17,8 @@ process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test
 process.env.MONGODB_DB ??= "store-platform-staff-test";
 
 /**
- * The customer emails of a deposit-policy order, end to end: placement states the deposit; a verification states what
- * was verified and what is still owed; confirmation says the deposit was verified. Never "paid in full" while a balance
+ * The customer emails of a payment-policy order, end to end: placement says how to pay (no deposit); a verification states what
+ * was verified and what is still owed; confirmation says the payment was verified. Never "paid in full" while a balance
  * remains, never cash. A legacy order's emails are untouched (templates.test.ts proves the wording; this proves it is
  * the stamp that selects it).
  */
@@ -67,7 +66,7 @@ async function seedOrder(options: { stamped?: boolean; paymentStatus?: PaymentSt
     payment: {
       method: stamped ? "INSTAPAY" : "WALLET_TRANSFER",
       status: options.paymentStatus ?? (stamped ? "AWAITING_PAYMENT" : "SUBMITTED"),
-      ...(stamped ? { policy: "DEPOSIT_50_V1", depositRequired: requiredDeposit(toMoney("210")), amountReceived: toMoney(options.received ?? "0") } : {}),
+      ...(stamped ? { policy: "DEPOSIT_50_V1", amountReceived: toMoney(options.received ?? "0") } : {}),
     },
     status: "PLACED",
     timeline: [{ type: "ORDER_PLACED", at: new Date(), actorType: "CUSTOMER" }],
@@ -78,8 +77,8 @@ async function seedOrder(options: { stamped?: boolean; paymentStatus?: PaymentSt
 const proof = (orderId: mongoose.Types.ObjectId, claimed: string) =>
   PaymentProofModel.create({ orderId, submittedAt: new Date(), asset: { publicId: "p", format: "jpg", bytes: 1, mimeType: "image/jpeg", filename: "r.jpg" }, status: "SUBMITTED", amountClaimed: toMoney(claimed) });
 
-describe("deposit-policy emails", () => {
-  it("order placed: states the deposit and how to pay it", async () => {
+describe("payment-policy emails", () => {
+  it("order placed: asks to transfer the payment and upload the receipt — no deposit, no 50%", async () => {
     await enable("ORDER_PLACED");
     const order = await seedOrder();
     await notifyOrderLifecycle(order._id, { type: "ORDER_PLACED" });
@@ -88,8 +87,9 @@ describe("deposit-policy emails", () => {
     expect(sendSpy).toHaveBeenCalledTimes(1);
     const sent = sendSpy.mock.calls[0]![0];
     expect(sent).toMatchObject({ template: "order-placed", to: "buyer@example.com" });
-    expect(sent.body).toContain("105.00"); // the deposit, formatted in the store currency
-    expect(sent.body).toMatch(/InstaPay or Vodafone Cash/);
+    expect(sent.body).toMatch(/transfer the payment by InstaPay or Vodafone Cash/);
+    expect(sent.body).toMatch(/upload the receipt from your order page/);
+    expect(sent.body).not.toMatch(/deposit|50\s?%/i);
     expect(sent.body).toMatch(/confirmed only after we verify the payment/);
   });
 
@@ -105,11 +105,11 @@ describe("deposit-policy emails", () => {
     const body = sendSpy.mock.calls[0]![0].body;
     expect(body).toContain("50.00 of your payment");
     expect(body).toMatch(/Total received so far: .*50\.00/);
-    expect(body).toMatch(/required deposit is not complete yet — .*55\.00 is still outstanding/);
-    expect(body).not.toMatch(/paid in full/i);
+    expect(body).toMatch(/remaining balance of .*160\.00 is to be transferred before shipping/);
+    expect(body).not.toMatch(/paid in full|deposit/i);
   });
 
-  it("payment verified (deposit met, balance left): the balance is to be transferred before shipping", async () => {
+  it("payment verified (more received, balance left): the balance is to be transferred before shipping", async () => {
     await enable("PAYMENT_VERIFIED");
     const order = await seedOrder({ paymentStatus: "SUBMITTED" });
     const receipt = await proof(order._id, "105");
@@ -118,7 +118,7 @@ describe("deposit-policy emails", () => {
     await settleBackgroundWork();
 
     const body = sendSpy.mock.calls[0]![0].body;
-    expect(body).toMatch(/deposit is met\. The remaining balance of .*105\.00 is to be transferred before shipping/);
+    expect(body).toMatch(/The remaining balance of .*105\.00 is to be transferred before shipping/);
     expect(body).not.toMatch(/paid in full/i);
   });
 
@@ -133,7 +133,7 @@ describe("deposit-policy emails", () => {
     expect(sendSpy.mock.calls[0]![0].body).toMatch(/paid in full/i);
   });
 
-  it("order confirmed: the deposit was verified, and the balance (if any) is to be transferred before shipping", async () => {
+  it("order confirmed: the payment was verified, and the balance (if any) is to be transferred before shipping", async () => {
     await enable("ORDER_CONFIRMED");
     const order = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "105" });
 
@@ -141,7 +141,7 @@ describe("deposit-policy emails", () => {
     await settleBackgroundWork();
 
     const body = sendSpy.mock.calls[0]![0].body;
-    expect(body).toMatch(/verified your deposit/);
+    expect(body).toMatch(/verified your payment/);
     expect(body).toMatch(/remaining balance of .*105\.00 is to be transferred before shipping/);
   });
 
@@ -153,7 +153,8 @@ describe("deposit-policy emails", () => {
     await settleBackgroundWork();
 
     const body = sendSpy.mock.calls[0]![0].body;
-    for (const term of ["العربون", "إنستاباي", "فودافون كاش", "التحقق من الدفع"]) expect(body).toContain(term);
+    for (const term of ["إنستاباي", "فودافون كاش", "التحقق من الدفع"]) expect(body).toContain(term);
+    expect(body).not.toContain("العربون");
   });
 
   it("LEGACY: an unstamped order's payment-verified email is the old one, with no deposit wording", async () => {

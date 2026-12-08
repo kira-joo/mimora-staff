@@ -61,7 +61,7 @@ export async function priceEditLines(previous: OrderLineSchema[], target: DraftL
         _id: original._id, orderId: original.orderId, lineNumber: original.lineNumber, variantId: original.variantId,
         productId: original.productId ?? product?._id, sku: original.sku, productName: original.productName,
         variantDescription: original.variantDescription, quantity, unitPrice, lineTotal: unitPrice.mul(quantity),
-        unitCost: original.unitCost, promotionCode: original.promotionCode,
+        unitCost: original.unitCost, promotionCode: original.promotionCode, imageUrl: original.imageUrl,
       });
     } else {
       const snapshot = editLineSnapshot(product!, variant!, locale);
@@ -78,5 +78,7 @@ function editLineSnapshot(product: ProductSchema, variant: VariantSchema, locale
     const label = product.optionAxes?.find((axis) => axis.key === option.key)?.values?.find((value) => value.key === option.value)?.label;
     return (label && resolveLocalized(label, locale)) || option.value;
   }).join(" / ") || productName;
-  return { variantId: variant._id, productId: product._id, sku: variant.sku, productName, variantDescription, unitPrice: variant.price, unitCost: variant.costPrice };
+  return { variantId: variant._id, productId: product._id, sku: variant.sku, productName, variantDescription, unitPrice: variant.price, unitCost: variant.costPrice,
+    // A line added by the edit snapshots the product image now; lines that already existed keep their own snapshot.
+    imageUrl: (product.images?.[0] ?? product.listing?.primaryImage)?.secureUrl };
 }

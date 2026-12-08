@@ -225,7 +225,6 @@ export async function placeOrderService(input: PlaceOrderServiceInput): Promise<
     status: result.status as PlaceOrderView["status"],
     paymentStatus: result.paymentStatus as PlaceOrderView["paymentStatus"],
     promisedWindow: createdOrder.fulfilment.promisedWindow,
-    depositRequired: result.depositRequired,
   };
 }
 

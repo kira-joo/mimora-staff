@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InvoiceDocument } from "src/api/orders.endpoints";
-import { invoiceDepositRows, packingSlipPaymentLine } from "./payment-lines";
+import { invoicePaymentRows, packingSlipPaymentLine } from "./payment-lines";
 
 describe("packingSlipPaymentLine", () => {
   it("only the legacy COD method tells the courier to collect cash", () => {
@@ -14,15 +14,14 @@ describe("packingSlipPaymentLine", () => {
   });
 });
 
-describe("invoiceDepositRows", () => {
+describe("invoicePaymentRows", () => {
   const payment = (extra: Partial<InvoiceDocument["payment"]>): InvoiceDocument["payment"] => ({ method: "INSTAPAY", status: "PARTIALLY_PAID", ...extra });
 
   it("a legacy invoice adds nothing", () => {
-    expect(invoiceDepositRows({ method: "COD", status: "NOT_REQUIRED" })).toEqual([]);
+    expect(invoicePaymentRows({ method: "COD", status: "NOT_REQUIRED" })).toEqual([]);
   });
-  it("a deposit-policy invoice prints deposit required, amount received and remaining balance", () => {
-    expect(invoiceDepositRows(payment({ policy: "DEPOSIT_50_V1", depositRequired: "105.00", amountReceived: "105.00", remainingBalance: "105.00" }))).toEqual([
-      { label: "Deposit required", amount: "105.00" },
+  it("a policy invoice prints amount received and remaining balance, never a deposit requirement", () => {
+    expect(invoicePaymentRows(payment({ policy: "DEPOSIT_50_V1", amountReceived: "105.00", remainingBalance: "105.00" }))).toEqual([
       { label: "Amount received", amount: "105.00" },
       { label: "Remaining balance", amount: "105.00" },
     ]);

@@ -12,7 +12,6 @@ import {
 } from "../../core/repositories";
 import { calculatePricing } from "../../engines/pricing/calculate-pricing";
 import { resolveGiftWrap } from "../../engines/gift-wrap/resolve-gift-wrap";
-import { requiredDeposit } from "../../engines/payment-policy/payment-policy";
 import type { AppliedDiscount } from "../../engines/pricing/pricing.types";
 import { resolvePurchasability } from "../../engines/purchasability/resolve-purchasability";
 import { meetsOrderMinimum, resolveShipping } from "../../engines/shipping/resolve-shipping";
@@ -270,8 +269,6 @@ export async function generateQuote(input: GenerateQuoteInput): Promise<QuoteVie
     giftWrap: { available: giftWrap.available, selected: giftWrap.selected, fee: giftWrap.fee },
     tax: pricing.tax,
     total: pricing.total,
-    // The deposit is only meaningful once the total is final: with shipping still pending the total excludes it.
-    depositRequired: shippingResult ? requiredDeposit(pricing.total) : null,
     promotion: promotionView,
     fulfilment:
       draft && shippingResult
@@ -298,7 +295,6 @@ function emptyQuote(): QuoteView {
     giftWrap: { available: false, selected: false, fee: null },
     tax: ZERO,
     total: ZERO,
-    depositRequired: null,
     fulfilment: null,
     shippingPending: true,
     hasUnavailableLines: false,

@@ -12,14 +12,21 @@ describe("DepositPanel", () => {
     expect(render(order({ method: "COD", status: "NOT_REQUIRED" }))).toBe("");
   });
 
-  it("explains the unmet deposit in text, and lists the figures and proof history", () => {
-    const html = render(order({
-      policy: "DEPOSIT_50_V1", depositRequired: "105.00", amountReceived: "50.00", depositOutstanding: "55.00", remainingBalance: "160.00", overpaid: "0.00", depositMet: false, status: "PARTIALLY_PAID",
-      proofs: [{ proofId: "p1", status: "VERIFIED", submittedAt: "2026-12-01T10:00:00.000Z", amountClaimed: "50.00", amountVerified: "50.00" }],
-    }));
-    expect(html).toContain("Deposit required");
-    expect(html).toContain("Deposit outstanding");
-    expect(html).toContain("Confirm needs the");
+  it("the 1470 / 500 example shows total, amount received and remaining balance — and no deposit rows or blocker", () => {
+    const html = render({
+      ...order({ policy: "DEPOSIT_50_V1", amountReceived: "500.00", remainingBalance: "970.00", overpaid: "0.00", status: "PARTIALLY_PAID",
+        proofs: [{ proofId: "p1", status: "VERIFIED", submittedAt: "2026-12-01T10:00:00.000Z", amountClaimed: "500.00", amountVerified: "500.00" }] }),
+      total: "1470.00",
+    } as OrderDetail);
+    expect(html).toContain("Order total");
+    expect(html).toMatch(/EGP\s1,470\.00/);
+    expect(html).toContain("Amount received");
+    expect(html).toMatch(/EGP\s500\.00/);
+    expect(html).toContain("Remaining balance");
+    expect(html).toMatch(/EGP\s970\.00/);
+    expect(html).not.toMatch(/deposit/i);
+    expect(html).not.toContain("Confirm needs the");
+    expect(html).not.toContain("Verify a receipt before confirming");
     expect(html).toContain("Proof history");
     expect(html).toContain("Customer says");
     // The balance is a note, never a disabled control.
@@ -27,9 +34,9 @@ describe("DepositPanel", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("says the deposit is verified once met", () => {
-    const html = render(order({ policy: "DEPOSIT_50_V1", depositRequired: "105.00", amountReceived: "105.00", depositOutstanding: "0.00", remainingBalance: "105.00", overpaid: "0.00", depositMet: true, status: "PARTIALLY_PAID" }));
-    expect(html).toContain("Deposit verified.");
-    expect(html).not.toContain("Confirm needs the");
+  it("with nothing verified, shows the short hint to verify a receipt first", () => {
+    const html = render(order({ policy: "DEPOSIT_50_V1", amountReceived: "0.00", remainingBalance: "210.00", overpaid: "0.00", status: "SUBMITTED" }));
+    expect(html).toContain("Verify a receipt before confirming.");
+    expect(html).not.toMatch(/deposit/i);
   });
 });

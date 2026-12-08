@@ -1,7 +1,9 @@
 import mongoose from "mongoose";
+import { AssetProviderType } from "@kira-joo/toolkit-common";
 import { Decimal } from "decimal.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectToDatabase } from "src/server/core/db/connect";
+import { ProductModel } from "src/server/catalog/product.schema";
 import { OrderLineModel, OrderModel } from "src/server/commerce/order.schema";
 import { deriveOrderAccessToken } from "src/server/shop/order/order-access-token";
 import { CustomerModel } from "src/server/identity/customer.schema";
@@ -39,7 +41,7 @@ const CARRIERS = [
   { key: "bosta", name: "Bosta", urlTemplate: "https://bosta.example/t/{tracking}", integration: "link" as const },
 ];
 
-const clean = () => Promise.all([OrderModel.deleteMany({}), OrderLineModel.deleteMany({}), CustomerModel.deleteMany({}), FulfilmentSettingsModel.deleteMany({}), removeHarnessStaff()]);
+const clean = () => Promise.all([ProductModel.deleteMany({}), OrderModel.deleteMany({}), OrderLineModel.deleteMany({}), CustomerModel.deleteMany({}), FulfilmentSettingsModel.deleteMany({}), removeHarnessStaff()]);
 beforeAll(connectToDatabase);
 afterAll(async () => {
   await clean();
@@ -305,6 +307,22 @@ describe("invoice, packing slip and picking list", () => {
     expect(slip).toMatchObject({ orderNumber: doc.orderNumber, totalUnits: 2, notes: "Ring twice", shipTo: { recipientName: "Sara Hany" } });
     expect(Object.keys(slip)).not.toContain("total");
     expect(JSON.stringify(slip)).not.toMatch(/unitPrice|lineTotal|subtotal/);
+  });
+
+  it("invoice lines carry the snapshotted image, else the product's current image, else no imageUrl; no deposit field", async () => {
+    const reader = await signInWithPermissions([AppPermission.ORDER.READ_ONE]);
+    const image = (secureUrl: string) => ({ provider: AssetProviderType.CLOUDINARY, publicId: "p", secureUrl, format: "jpg", width: 10, height: 10, bytes: 1 });
+    const live = await ProductModel.create({ slug: `p-${new mongoose.Types.ObjectId()}`, categoryId: new mongoose.Types.ObjectId(), name: { en: "Shirt", ar: "قميص" }, lifecycle: "published", images: [image("https://img.test/today.jpg")] });
+    const doc = await seed({}, [["SKU-1", 1], ["SKU-2", 1], ["SKU-3", 1]]);
+    await OrderLineModel.updateOne({ orderId: doc._id, lineNumber: 1 }, { $set: { imageUrl: "https://img.test/snapshot.jpg" } });
+    await OrderLineModel.updateOne({ orderId: doc._id, lineNumber: 2 }, { $set: { productId: live._id } });
+    await OrderLineModel.updateOne({ orderId: doc._id, lineNumber: 3 }, { $set: { productId: new mongoose.Types.ObjectId() } });
+
+    const invoice = await (await reader.call(getInvoice, "/x", { params: { id: doc._id.toString() } })).json();
+    expect(invoice.lines[0].imageUrl).toBe("https://img.test/snapshot.jpg");
+    expect(invoice.lines[1].imageUrl).toBe("https://img.test/today.jpg");
+    expect(invoice.lines[2]).not.toHaveProperty("imageUrl");
+    expect(invoice.payment).not.toHaveProperty("depositRequired");
   });
 
   it("the invoice of an order with no invoice is a 404", async () => {

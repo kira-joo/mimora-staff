@@ -65,12 +65,12 @@ export function PaymentQueue() {
           header: "Expected",
           align: "right",
           render: (row) => {
-            // A deposit-policy order also names its deposit and what the customer says they sent; a legacy row is the bare total, as it always was.
+            // A payment-policy order also names what is verified so far and what the customer says they sent; a legacy row is the bare total, as it always was.
             const deposit = depositFieldsOf(row);
             return (
               <span className="inline-flex flex-col items-end">
                 <span className="st-figure whitespace-nowrap">{format.money(row.expectedAmount)}</span>
-                {deposit ? <span className="st-figure whitespace-nowrap text-[13px] text-[var(--st-ink-muted)]">Deposit {format.money(deposit.depositRequired)}</span> : null}
+                {deposit ? <span className="st-figure whitespace-nowrap text-[13px] text-[var(--st-ink-muted)]">Received {format.money(deposit.amountReceived)}</span> : null}
                 {deposit && row.pendingProof?.amountClaimed ? (
                   <span className="st-figure whitespace-nowrap text-[13px] font-medium">Customer says {format.money(row.pendingProof.amountClaimed)}</span>
                 ) : null}

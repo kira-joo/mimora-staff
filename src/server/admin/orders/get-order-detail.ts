@@ -23,7 +23,7 @@ export interface PaymentProofView {
   proofId: string;
   status: "SUBMITTED" | "VERIFIED" | "REJECTED";
   submittedAt: Date;
-  /** Deposit-policy orders: what the customer said they transferred (a claim only), and what staff verified (the figure that counts). */
+  /** Payment-policy orders: what the customer said they transferred (a claim only), and what staff verified (the figure that counts). */
   amountClaimed?: Money;
   amountVerified?: Money;
   reviewedAt?: Date;
@@ -43,12 +43,21 @@ export interface PaymentProofView {
  * re-derived from current catalog data — everything is what the order's
  * own documents already snapshot.
  */
+/** `depositRequired` is the first policy version's 50% snapshot: stored on old orders, never sent on the wire. */
+function withoutLegacyDeposit<T extends { depositRequired?: unknown }>(payment: T): Omit<T, "depositRequired"> {
+  const rest: Partial<T> = { ...payment };
+  delete rest.depositRequired;
+  return rest as Omit<T, "depositRequired">;
+}
+
 export async function getOrderDetailAdmin(orderId: string, options: OrderDetailOptions = {}) {
   const { order, lines } = await readOrderLines({ _id: orderId });
 
+  // One batched catalog read, for the product link (only while the product still exists). The image is the line's
+  // placement-time snapshot when it has one; the live catalog image is the fallback for lines placed before it existed.
   const lineProducts = await resolveLineProducts(lines);
 
-  // A deposit-policy order's proof ROWS (ids, amounts, reviewers — never a receipt link) are part of its payment block for
+  // A payment-policy order's proof ROWS (ids, amounts, reviewers — never a receipt link) are part of its payment block for
   // anyone who can read the order; the receipts themselves still need `Payment.verify`.
   const stamped = isPolicyOrder(order);
   const allProofs = options.canViewPaymentProofs || stamped
@@ -81,7 +90,7 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
       variantId: line.variantId.toString(),
       /** Read-only enrichment: set only while the product still exists, so the page can link to it. Never part of the snapshot. */
       productId: lineProducts.get(line.lineNumber)?.productId,
-      imageUrl: lineProducts.get(line.lineNumber)?.imageUrl,
+      imageUrl: line.imageUrl ?? lineProducts.get(line.lineNumber)?.imageUrl,
       sku: line.sku,
       productName: line.productName,
       variantDescription: line.variantDescription,
@@ -100,13 +109,13 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     refundedTotal: order.refundedTotal ?? ZERO,
     fulfilment: order.fulfilment,
     /**
-     * Legacy orders: the stored payment block as it always was. Deposit-policy orders add `policy`, the deposit and
+     * Legacy orders: the stored payment block as it always was. Stamped orders add `policy`, the amount received and
      * what is outstanding (decimal strings, overriding the raw amounts), and `proofs` — every submission, oldest first,
      * with the proof id, the claimed and verified amounts and who reviewed it.
      */
     payment: stamped
       ? {
-          ...order.payment,
+          ...withoutLegacyDeposit(order.payment),
           ...policyPaymentFields(order.payment, order.total),
           proofs: [...(allProofs ?? [])].reverse().map((proof) => ({
             proofId: proof._id.toString(),

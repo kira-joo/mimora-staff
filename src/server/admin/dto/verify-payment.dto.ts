@@ -4,7 +4,7 @@ import { MONEY_INPUT_MESSAGE, MONEY_INPUT_PATTERN } from "../../../common/format
 /**
  * Body of `PUT /api/admin/orders/:id/payment/verify`.
  *
- * Both fields are REQUIRED for an order placed under the deposit policy and ignored for a legacy one, which is
+ * Both fields are REQUIRED for an order placed under the payment policy and ignored for a legacy one, which is
  * verified with an empty body exactly as before — so they are optional here and the service enforces them (with a
  * field error each) once it knows which kind of order it has. `amount` is a decimal string, never a number.
  */

@@ -57,10 +57,9 @@ describe("POST /api/shop/quote — contract", () => {
     const { status, body } = await callShopRoute(POST, "/api/shop/quote", { method: "POST", headers: { "x-cart-token": "guest-token-1" } });
 
     expect(status).toBe(201);
-    expect(Object.keys(body).sort()).toEqual(["depositRequired", "discount", "fulfilment", "giftWrap", "giftWrapFee", "hasUnavailableLines", "lines", "shippingFee", "shippingPending", "subtotal", "tax", "total"]);
+    expect(Object.keys(body).sort()).toEqual(["discount", "fulfilment", "giftWrap", "giftWrapFee", "hasUnavailableLines", "lines", "shippingFee", "shippingPending", "subtotal", "tax", "total"]);
     expect(body).toMatchObject({ subtotal: "200", total: "200", shippingFee: null, fulfilment: null, shippingPending: true, hasUnavailableLines: true });
-    // The total is not final while shipping is pending, so there is no deposit to show yet.
-    expect(body.depositRequired).toBeNull();
+    expect(body).not.toHaveProperty("depositRequired");
 
     const [available, unavailable] = body.lines;
     expect(available).toMatchObject({
@@ -146,13 +145,14 @@ describe("checkout's live governorate — POST /api/shop/quote?delivery=true&gov
     expect((await quote()).body).toMatchObject({ shippingFee: "110", shippingPending: false, total: "310" });
   });
 
-  it("carries the deposit once the total is final: half of it (shipping included), rounded up to a multiple of EGP 5", async () => {
+  it("the quote carries the final total and no deposit figure, with or without shipping", async () => {
     await seedByZone();
-    // 200 + 110 shipping = 310 → 155; 200 + 135 = 335 → 167.5 → 170.
-    expect((await quote()).body).toMatchObject({ total: "310", depositRequired: "155" });
-    expect((await quote("?delivery=true&governorate=Aswan")).body).toMatchObject({ total: "335", depositRequired: "170" });
-    expect((await quote("?delivery=true")).body.depositRequired).toBeNull();
+    // 200 + 110 shipping = 310; 200 + 135 = 335.
+    expect((await quote()).body).toMatchObject({ total: "310" });
+    expect((await quote("?delivery=true&governorate=Aswan")).body).toMatchObject({ total: "335" });
+    for (const query of ["", "?delivery=true&governorate=Aswan", "?delivery=true"]) expect((await quote(query)).body).not.toHaveProperty("depositRequired");
   });
+
 
   it("the governorate picked in the form wins over the saved one — before the rest of the address is filled", async () => {
     await seedByZone();

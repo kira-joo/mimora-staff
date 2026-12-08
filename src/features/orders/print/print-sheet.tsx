@@ -2,13 +2,28 @@
 
 import { Printer } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { waitForImages } from "./wait-for-images";
 
 /**
  * The frame every printable document sits in. On screen: a toolbar (back, print) above an A4 sheet. On paper: the
  * sheet alone — the toolbar is `no-print`. `print.css` carries the page size and the print rules.
  */
 export function PrintSheet({ backHref, backLabel, children }: { backHref: string; backLabel: string; children: ReactNode }) {
+  const sheet = useRef<HTMLElement>(null);
+  const [preparing, setPreparing] = useState(false);
+
+  // Print only after the sheet's images (invoice thumbnails) have loaded or failed — capped, so a dead image never blocks printing.
+  const print = async () => {
+    setPreparing(true);
+    try {
+      if (sheet.current) await waitForImages(sheet.current);
+    } finally {
+      setPreparing(false);
+    }
+    window.print();
+  };
+
   return (
     <div className="print-canvas">
       <div className="print-toolbar no-print">
@@ -17,14 +32,16 @@ export function PrintSheet({ backHref, backLabel, children }: { backHref: string
         </Link>
         <button
           type="button"
-          onClick={() => window.print()}
-          className="inline-flex min-h-[var(--st-tap-min)] items-center gap-2 bg-[var(--st-accent)] px-5 font-semibold text-[var(--st-surface)] hover:bg-[var(--st-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-focus)]"
+          onClick={print}
+          disabled={preparing}
+          aria-busy={preparing}
+          className="inline-flex min-h-[var(--st-tap-min)] items-center gap-2 bg-[var(--st-accent)] px-5 font-semibold text-[var(--st-surface)] hover:bg-[var(--st-accent-hover)] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-focus)]"
         >
           <Printer aria-hidden="true" className="size-4" />
-          Print
+          {preparing ? "Preparing…" : "Print"}
         </button>
       </div>
-      <article className="print-sheet">{children}</article>
+      <article ref={sheet} className="print-sheet">{children}</article>
     </div>
   );
 }

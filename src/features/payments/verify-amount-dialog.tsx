@@ -18,7 +18,7 @@ export interface VerifyAmountProps {
 }
 
 /**
- * Verify one receipt on a deposit-policy order: staff type the amount that actually arrived (prefilled with the
+ * Verify one receipt on a payment-policy order: staff type the amount that actually arrived (prefilled with the
  * customer's claim, which counts for nothing until they confirm it). Resolves with the amount string to send.
  * A legacy order is verified with a plain confirm and never opens this.
  */
@@ -57,7 +57,7 @@ export function VerifyAmountDialog({ orderNumber, orderTotal, amountClaimed, amo
         inputMode="decimal"
         dir="ltr"
         className="st-figure"
-        description={amountClaimed ? `The customer says they sent ${money(amountClaimed)} — only what you verify counts.` : "Only what you verify counts toward the deposit."}
+        description={amountClaimed ? `The customer says they sent ${money(amountClaimed)} — only what you verify counts.` : "Only what you verify counts as received."}
         value={amount}
         error={error}
         onChange={(event) => {

@@ -7,8 +7,8 @@ import { PaymentStatusSignal } from "src/features/status/status-signal";
 import { confirmGateNote, depositFieldsOf, depositRows, proofAmountsLine, remainingBalanceNote } from "./deposit-display";
 
 /**
- * The deposit picture of an order placed under the payment policy: what the deposit is, what staff have verified, what
- * is outstanding — and the proof history, oldest first. Renders nothing for a legacy order, which has none of it.
+ * The payment picture of an order placed under the payment policy: the total, what staff have verified, what is
+ * still unpaid — and the proof history, oldest first. Renders nothing for a legacy order, which has none of it.
  *
  * The remaining balance is information only. The customer is asked to transfer it before shipping; staff are never
  * blocked on it, so it reads as a note, not a warning on a button.
@@ -17,7 +17,7 @@ export function DepositPanel({ order }: { order: OrderDetail }) {
   const { money, dateTime } = useStoreFormat();
   const fields = depositFieldsOf(order.payment);
   if (!fields) return null;
-  const gate = confirmGateNote(fields, money);
+  const gate = confirmGateNote(fields, order.total);
   const balance = remainingBalanceNote(fields, money);
   const proofs = order.payment.proofs ?? [];
 
@@ -31,9 +31,7 @@ export function DepositPanel({ order }: { order: OrderDetail }) {
           </div>
         ))}
       </dl>
-      {fields.depositMet ? (
-        <p className="text-[13px] text-[var(--st-ink-muted)]">Deposit verified.</p>
-      ) : gate ? (
+      {gate ? (
         <p className="flex items-start gap-1.5 text-[13px] text-[var(--st-status-pending)]">
           <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           {gate}

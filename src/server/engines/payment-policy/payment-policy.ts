@@ -2,12 +2,18 @@ import { ZERO, toMoney, type Money } from "@kira-joo/toolkit-common";
 import type { PaymentStatus } from "../order-state/order-state.types";
 
 /**
- * Mimora's payment policy: a deposit of at least half the order total, rounded UP to the next multiple of EGP 5,
- * paid by InstaPay or Vodafone Cash and verified by staff. Pure functions only — the same ones the quote, placement,
- * verification, transition guard, edit and every read model call, so "how much is the deposit" has one answer.
+ * Mimora's payment policy: a new order is paid by InstaPay or Vodafone Cash, the customer uploads a receipt, and staff
+ * verify the amount actually received. Staff have full discretion over how much must be verified before confirming —
+ * there is no percentage and no minimum; only that SOME money has been verified (see {@link policyConfirmable}).
+ * Pure functions only — the same ones verification, the transition guard, edit and every read model call, so the rule
+ * has one answer.
  *
  * An order carries the policy only when placement stamped `payment.policy`. An unstamped (legacy) order is never
  * evaluated here: every caller branches on {@link isPolicyOrder} first and keeps its old behaviour untouched.
+ *
+ * The stamp value is an identifier, not a rule: "DEPOSIT_50_V1" was the first version of the policy and is kept
+ * unchanged so orders already stamped with it, and the storefront that compares it, stay valid. It now marks a
+ * "proof-required InstaPay / Vodafone Cash order"; no 50% deposit is computed, stored or enforced for it.
  */
 export const PAYMENT_POLICY_VERSION = "DEPOSIT_50_V1";
 
@@ -15,45 +21,32 @@ export const PAYMENT_POLICY_VERSION = "DEPOSIT_50_V1";
 export const ACCEPTED_PAYMENT_METHODS = ["INSTAPAY", "VODAFONE_CASH"] as const;
 export type AcceptedPaymentMethod = (typeof ACCEPTED_PAYMENT_METHODS)[number];
 
-/** The deposit is rounded up to a multiple of this many EGP. */
-const DEPOSIT_STEP = 5;
-
-/**
- * The deposit for an order total: half the total, rounded UP to the next multiple of 5.
- * 102 → 105, 105 → 105, 106 → 110, 110 → 110, 0 → 0, 100.01 → 55.
- *
- * Decimal end to end, and every division is by a divisor that terminates in base 10 (2, 5), so there is no float
- * and no rounding before the one ceiling. The result is never below 50% of the total.
- */
-export function requiredDeposit(total: Money): Money {
-  const money = toMoney(total);
-  if (!money.greaterThan(0)) return ZERO;
-  return money.div(2).div(DEPOSIT_STEP).ceil().mul(DEPOSIT_STEP);
-}
-
-export interface DepositSummary {
-  /** What is still needed to reach the deposit: `max(deposit − received, 0)`. */
-  depositOutstanding: Money;
+export interface PaymentSummary {
   /** What is still unpaid of the whole order: `max(total − received, 0)`. */
   remainingBalance: Money;
   /** What was received beyond the total: `max(received − total, 0)`. */
   overpaid: Money;
-  depositMet: boolean;
 }
 
 const atLeastZero = (value: Money): Money => (value.lessThan(0) ? ZERO : value);
 
-export function depositSummary(input: { total: Money; depositRequired: Money; amountReceived: Money }): DepositSummary {
+export function paymentSummary(input: { total: Money; amountReceived: Money }): PaymentSummary {
   const total = toMoney(input.total);
-  const deposit = toMoney(input.depositRequired);
   const received = toMoney(input.amountReceived);
-  return {
-    depositOutstanding: atLeastZero(deposit.minus(received)),
-    remainingBalance: atLeastZero(total.minus(received)),
-    overpaid: atLeastZero(received.minus(total)),
-    depositMet: received.greaterThanOrEqualTo(deposit),
-  };
+  return { remainingBalance: atLeastZero(total.minus(received)), overpaid: atLeastZero(received.minus(total)) };
 }
+
+/**
+ * The one confirmation rule for a stamped order (payment-status refusals such as REFUNDED are the state machine's):
+ * staff have verified SOME money, or there is nothing to pay. No percentage, no minimum, no remaining-balance check.
+ * `amountReceived` only grows when staff verify a receipt, so an uploaded-but-unverified receipt never counts.
+ */
+export function policyConfirmable(input: { amountReceived: Money; total: Money }): boolean {
+  return toMoney(input.amountReceived).greaterThan(0) || !toMoney(input.total).greaterThan(0);
+}
+
+/** The customer/staff-facing sentence for a refused confirmation. */
+export const NO_VERIFIED_PAYMENT_MESSAGE = "No payment has been verified yet — verify a receipt before confirming.";
 
 /**
  * The payment status a stamped order has, derived from what staff have verified — never from what a customer says.
@@ -75,17 +68,12 @@ export function isPolicyOrder(order: { payment: { policy?: string | null } }): b
 }
 
 /**
- * What `assertTransition` needs to judge an order placed under the policy: its deposit and its verified money.
+ * What `assertTransition` needs to judge an order placed under the policy: its verified money and its total.
  * `undefined` for a legacy order, which `assertTransition` then judges by payment status alone, as it always did.
  */
-export function transitionPolicyContext(order: { payment: { policy?: string | null; depositRequired?: Money | null; amountReceived?: Money | null } }): { depositRequired: Money; amountReceived: Money } | undefined {
+export function transitionPolicyContext(order: { total?: Money | null; payment: { policy?: string | null; amountReceived?: Money | null } }): { amountReceived: Money; total: Money } | undefined {
   if (!isPolicyOrder(order)) return undefined;
-  return { depositRequired: toMoney(order.payment.depositRequired ?? ZERO), amountReceived: toMoney(order.payment.amountReceived ?? ZERO) };
-}
-
-/** The customer/staff-facing sentence for a refused confirmation. EGP is the store currency; the amounts are exact. */
-export function depositShortfallMessage(depositRequired: Money, amountReceived: Money): string {
-  return `The required deposit (EGP ${toMoney(depositRequired).toFixed(2)}) has not been verified — EGP ${toMoney(amountReceived).toFixed(2)} verified so far.`;
+  return { amountReceived: toMoney(order.payment.amountReceived ?? ZERO), total: toMoney(order.total ?? ZERO) };
 }
 
 /**
@@ -95,29 +83,19 @@ export function depositShortfallMessage(depositRequired: Money, amountReceived: 
  */
 export interface PolicyPaymentFields {
   policy: typeof PAYMENT_POLICY_VERSION;
-  depositRequired: string;
   amountReceived: string;
-  depositOutstanding: string;
   remainingBalance: string;
   overpaid: string;
-  depositMet: boolean;
 }
 
-export function policyPaymentFields(
-  payment: { policy?: string | null; depositRequired?: Money | null; amountReceived?: Money | null },
-  total: Money
-): PolicyPaymentFields | undefined {
+export function policyPaymentFields(payment: { policy?: string | null; amountReceived?: Money | null }, total: Money): PolicyPaymentFields | undefined {
   if (!payment.policy) return undefined;
-  const depositRequired = toMoney(payment.depositRequired ?? ZERO);
   const amountReceived = toMoney(payment.amountReceived ?? ZERO);
-  const summary = depositSummary({ total, depositRequired, amountReceived });
+  const summary = paymentSummary({ total, amountReceived });
   return {
     policy: PAYMENT_POLICY_VERSION,
-    depositRequired: depositRequired.toFixed(2),
     amountReceived: amountReceived.toFixed(2),
-    depositOutstanding: summary.depositOutstanding.toFixed(2),
     remainingBalance: summary.remainingBalance.toFixed(2),
     overpaid: summary.overpaid.toFixed(2),
-    depositMet: summary.depositMet,
   };
 }

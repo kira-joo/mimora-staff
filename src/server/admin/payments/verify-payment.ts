@@ -13,9 +13,9 @@ export interface VerifyPaymentInput {
   orderId: string;
   staffId: string;
   now: Date;
-  /** Deposit-policy orders: the specific receipt being verified. Ignored for a legacy order. */
+  /** Payment-policy orders: the specific receipt being verified. Ignored for a legacy order. */
   proofId?: string;
-  /** Deposit-policy orders: the amount staff verified against that receipt (decimal string, > 0, at most the order total). Ignored for a legacy order. */
+  /** Payment-policy orders: the amount staff verified against that receipt (decimal string, > 0, at most the order total). Ignored for a legacy order. */
   amount?: string;
 }
 
@@ -25,7 +25,7 @@ export interface VerifyPaymentInput {
  * **Legacy (unstamped) order** — `Order.payment.status` SUBMITTED → VERIFIED, and the matching `PaymentProof` row moves
  * SUBMITTED → VERIFIED alongside it, both attributed to the same staff actor. Exactly as before; the body is ignored.
  *
- * **Deposit-policy order** — staff verify a specific receipt for a specific amount, which may be less than the order
+ * **Payment-policy order** — staff verify a specific receipt for a specific amount, which may be less than the order
  * total (a partial payment). In ONE transaction:
  *   1. the proof is CLAIMED with a filter on `{ _id, orderId, status: "SUBMITTED" }` — a receipt already reviewed (or
  *      one that belongs to another order) matches nothing and the verification is refused as a conflict. That filter

@@ -6,8 +6,8 @@ import { OrderModel } from "../../commerce/order.schema";
 import { reserveOrderRefund } from "../../commerce/order-refunds";
 import { PaymentProofModel } from "../../commerce/payment-proof.schema";
 import { connectToDatabase } from "../../core/db/connect";
+import { policyPaymentFields } from "../../engines/payment-policy/payment-policy";
 import { PaymentSettingsModel } from "../../fulfilment/payment-settings.schema";
-import { requiredDeposit } from "../../engines/payment-policy/payment-policy";
 import { expireUnpaidOrders } from "../orders/expire-unpaid-orders";
 import { transitionOrderStatus } from "../orders/transition-order-status";
 import { refundPayment } from "./refund-payment";
@@ -18,7 +18,7 @@ process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test
 process.env.MONGODB_DB ??= "store-platform-staff-test";
 
 /**
- * Orders placed under the deposit policy (`payment.policy` stamped) — staff verify specific receipts for specific
+ * Orders placed under the payment policy (`payment.policy` stamped) — staff verify specific receipts for specific
  * amounts, the order tracks the verified sum, and nothing past CONFIRMED waits for the balance. Legacy (unstamped)
  * orders are exercised alongside every rule, because "behaves exactly as today" is only a claim until it is tested.
  */
@@ -47,7 +47,7 @@ async function seedOrder(
     payment: {
       method: options.method ?? (stamped ? "INSTAPAY" : "COD"),
       status: options.paymentStatus ?? (stamped ? "AWAITING_PAYMENT" : "NOT_REQUIRED"),
-      ...(stamped ? { policy: "DEPOSIT_50_V1", depositRequired: requiredDeposit(toMoney(total)), amountReceived: toMoney(options.received ?? "0") } : {}),
+      ...(stamped ? { policy: "DEPOSIT_50_V1", amountReceived: toMoney(options.received ?? "0") } : {}),
     },
     status: options.status ?? "PLACED",
     timeline: [{ type: "ORDER_PLACED", at: now, actorType: "CUSTOMER" }],
@@ -314,25 +314,63 @@ describe("confirming and handing over", () => {
   const advance = (orderId: mongoose.Types.ObjectId, to: Parameters<typeof transitionOrderStatus>[0]["to"], extra: { reason?: string } = {}) =>
     transitionOrderStatus({ orderId: orderId.toString(), to, staffId, now: new Date(), ...extra });
 
-  it("refuses CONFIRMED below the deposit, naming the deposit and what is verified, and changes nothing", async () => {
-    const order = await seedOrder({ total: "210.00", paymentStatus: "PARTIALLY_PAID", received: "100" }); // deposit 105
+  it("confirms with ANY verified amount — 500 of 1470 and 200 of 1470 — and the payment stays PARTIALLY_PAID", async () => {
+    for (const received of ["500", "200"]) {
+      const order = await seedOrder({ total: "1470.00", paymentStatus: "PARTIALLY_PAID", received });
+      const confirmed = await advance(order._id, "CONFIRMED");
+      expect(confirmed.status).toBe("CONFIRMED");
+      // Confirming never touches the payment axis: it is not turned into VERIFIED, and the money is unchanged.
+      expect(confirmed.payment.status).toBe("PARTIALLY_PAID");
+      expect(asNumber((await reload(order._id))?.payment.amountReceived)).toBe(Number(received));
+    }
+  });
+
+  it("verifying a 500 receipt of a 1470 order, then confirming: received 500, remaining 970, confirmed, PARTIALLY_PAID", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "SUBMITTED" });
+    const proof = await seedProof(order._id, "500");
+    await verify(order._id, proof._id, "500");
+    const confirmed = await advance(order._id, "CONFIRMED");
+    expect(confirmed.status).toBe("CONFIRMED");
+    expect(confirmed.payment.status).toBe("PARTIALLY_PAID");
+    expect(confirmed.payment.amountReceived?.toFixed(2)).toBe("500.00");
+  });
+
+  it("a second verified receipt after confirming updates what was received and what remains", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "SUBMITTED" });
+    const first = await seedProof(order._id, "500");
+    await verify(order._id, first._id, "500");
+    await advance(order._id, "CONFIRMED");
+
+    await OrderModel.updateOne({ _id: order._id }, { $set: { "payment.status": "SUBMITTED" } }); // what a second submission does
+    const second = await seedProof(order._id, "300");
+    const updated = await verify(order._id, second._id, "300");
+    expect(updated.payment.amountReceived?.toFixed(2)).toBe("800.00");
+    expect(updated.payment.status).toBe("PARTIALLY_PAID");
+    expect(updated.status).toBe("CONFIRMED");
+    const fields = policyPaymentFields(updated.payment, updated.total);
+    expect(fields).toMatchObject({ amountReceived: "800.00", remainingBalance: "670.00" });
+  });
+
+  it("refuses CONFIRMED when nothing has been verified, with a message about verifying a receipt, and changes nothing", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "AWAITING_PAYMENT" });
     const error = await advance(order._id, "CONFIRMED").catch((caught) => caught);
     expect(error).toBeInstanceOf(ConflictError);
-    expect(error.message).toBe("The required deposit (EGP 105.00) has not been verified — EGP 100.00 verified so far.");
+    expect(error.message).toBe("No payment has been verified yet — verify a receipt before confirming.");
     expect((await reload(order._id))?.status).toBe("PLACED");
   });
 
-  it("refuses CONFIRMED when nothing has been verified, and when only a receipt (not money) exists", async () => {
-    const order = await seedOrder({ paymentStatus: "SUBMITTED" });
-    await seedProof(order._id, "200"); // a claim, never counted
-    await expect(advance(order._id, "CONFIRMED")).rejects.toThrow(/EGP 0.00 verified so far/);
+  it("a pending (submitted, unverified) receipt never counts: CONFIRMED is refused and amountReceived stays 0", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "SUBMITTED" });
+    await seedProof(order._id, "1470"); // a claim, never counted
+    await expect(advance(order._id, "CONFIRMED")).rejects.toThrow(/No payment has been verified yet/);
+    const after = await reload(order._id);
+    expect(after?.status).toBe("PLACED");
+    expect(asNumber(after?.payment.amountReceived)).toBe(0);
   });
 
-  it("allows CONFIRMED at exactly the deposit, and above it", async () => {
-    const at = await seedOrder({ total: "210.00", paymentStatus: "PARTIALLY_PAID", received: "105" });
-    expect((await advance(at._id, "CONFIRMED")).status).toBe("CONFIRMED");
-    const above = await seedOrder({ total: "210.00", paymentStatus: "VERIFIED", received: "210" });
-    expect((await advance(above._id, "CONFIRMED")).status).toBe("CONFIRMED");
+  it("refuses CONFIRMED once the payment was refunded, even with money received", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "REFUNDED", received: "500" });
+    await expect(advance(order._id, "CONFIRMED")).rejects.toThrow(/refunded/);
   });
 
   it("lets staff process and ship with the balance still outstanding — no balance gate, payment stays PARTIALLY_PAID", async () => {
@@ -361,19 +399,19 @@ describe("confirming and handing over", () => {
   });
 
   it("a payment change that lands between the read and the write cannot slip a stale confirmation through", async () => {
-    // Race a verification of the missing deposit against a confirmation. Whatever the interleaving, an order that ends
-    // CONFIRMED must have its deposit verified — and the version guard turns a stale read into a refusal, not a confirm.
+    // Race a verification against a confirmation. Whatever the interleaving, an order that ends
+    // CONFIRMED must have some money verified — and the version guard turns a stale read into a refusal, not a confirm.
     for (let round = 0; round < 6; round += 1) {
-      const order = await seedOrder({ total: "200.00", paymentStatus: "SUBMITTED" }); // deposit 100
+      const order = await seedOrder({ total: "200.00", paymentStatus: "SUBMITTED" });
       const proof = await seedProof(order._id, "100");
       await Promise.allSettled([verify(order._id, proof._id, "100"), advance(order._id, "CONFIRMED")]);
       const after = await reload(order._id);
-      if (after?.status === "CONFIRMED") expect(asNumber(after.payment.amountReceived)).toBeGreaterThanOrEqual(100);
+      if (after?.status === "CONFIRMED") expect(asNumber(after.payment.amountReceived)).toBeGreaterThan(0);
       else expect(after?.status).toBe("PLACED");
     }
   });
 
-  it("LEGACY: an unstamped order is confirmed and shipped exactly as before", async () => {
+  it("LEGACY: an unstamped (COD / transfer) order is confirmed and shipped exactly as before", async () => {
     // Confirming needs no money; shipping needs NOT_REQUIRED or VERIFIED; AWAITING_PAYMENT is refused with the old message.
     const cod = await seedOrder({ stamped: false, mode: "DELIVERY" });
     expect((await advance(cod._id, "CONFIRMED")).status).toBe("CONFIRMED");

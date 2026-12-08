@@ -39,7 +39,7 @@ function ProofRow({ orderNumber, proof, latest }: { orderNumber: string; proof: 
         <span className="text-[13px] text-[var(--st-ink-muted)]">{format.dateTime(proof.submittedAt)}</span>
       </div>
 
-      {/* Deposit-policy orders only: the claim and what staff verified. Absent on a legacy proof, so nothing renders. */}
+      {/* Payment-policy orders only: the claim and what staff verified. Absent on a legacy proof, so nothing renders. */}
       {amounts ? <p className="st-figure text-[13px]">{amounts}</p> : null}
 
       {proof.signedUrl ? (

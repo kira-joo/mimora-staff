@@ -1,7 +1,9 @@
+import { AssetProviderType } from "@kira-joo/toolkit-common";
 import { Decimal } from "decimal.js";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectToDatabase } from "src/server/core/db/connect";
+import { ProductModel } from "src/server/catalog/product.schema";
 import { OrderLineModel, OrderModel } from "src/server/commerce/order.schema";
 import { CustomerModel } from "src/server/identity/customer.schema";
 import { FulfilmentSettingsModel } from "src/server/fulfilment/fulfilment-settings.schema";
@@ -17,7 +19,7 @@ process.env.STAFF_JWT_SECRET ??= "test-staff-secret-at-least-32-characters-long"
 const { GET: INVOICE } = (await import("./route")) as unknown as { GET: ShopRouteHandler };
 const { GET: DETAIL } = (await import("../route")) as unknown as { GET: ShopRouteHandler };
 
-const clean = () => Promise.all([OrderModel.deleteMany({}), OrderLineModel.deleteMany({}), CustomerModel.deleteMany({}), FulfilmentSettingsModel.deleteMany({})]);
+const clean = () => Promise.all([ProductModel.deleteMany({}), OrderModel.deleteMany({}), OrderLineModel.deleteMany({}), CustomerModel.deleteMany({}), FulfilmentSettingsModel.deleteMany({})]);
 beforeAll(connectToDatabase);
 afterAll(async () => {
   await clean();
@@ -25,7 +27,7 @@ afterAll(async () => {
 });
 beforeEach(clean);
 
-async function order(overrides: Record<string, unknown> = {}, withInvoice = true) {
+async function order(overrides: Record<string, unknown> = {}, withInvoice = true, lineOverrides: Record<string, unknown> = {}) {
   const doc = await OrderModel.create({
     orderNumber: `ORD-${Math.floor(Math.random() * 1e9)}`,
     idempotencyKey: `k-${new mongoose.Types.ObjectId()}`,
@@ -40,7 +42,7 @@ async function order(overrides: Record<string, unknown> = {}, withInvoice = true
     ...(withInvoice ? { invoiceNumber: `INV-${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`, invoiceSnapshot: { issuedAt: new Date("2026-03-01T10:00:00Z"), seller: { name: { en: "Acme", ar: "أكمي" } }, tax: { mode: "ADDED", rate: 0 } } } : {}),
     ...overrides,
   });
-  await OrderLineModel.create({ orderId: doc._id, lineNumber: 1, variantId: new mongoose.Types.ObjectId(), sku: "SKU-1", productName: "Shirt", variantDescription: "M", quantity: 1, unitPrice: new Decimal("100"), lineTotal: new Decimal("100") });
+  await OrderLineModel.create({ orderId: doc._id, lineNumber: 1, variantId: new mongoose.Types.ObjectId(), sku: "SKU-1", productName: "Shirt", variantDescription: "M", quantity: 1, unitPrice: new Decimal("100"), lineTotal: new Decimal("100"), ...lineOverrides });
   return doc;
 }
 const token = (doc: { _id: mongoose.Types.ObjectId }) => ({ "x-order-access-token": deriveOrderAccessToken(doc._id.toString()) });
@@ -87,6 +89,47 @@ describe("GET /api/shop/orders/[orderNumber]/invoice — access control", () => 
     const result = await get(doc, { headers: token(doc) });
     expect(result.body).toMatchObject({ invoiceNumber: doc.invoiceNumber, status: "VOID" });
     expect(JSON.stringify(result.body)).not.toContain("internal note");
+  });
+});
+
+describe("GET /api/shop/orders/[orderNumber]/invoice — line thumbnails and payment block", () => {
+  const image = (secureUrl: string) => ({ provider: AssetProviderType.CLOUDINARY, publicId: "p", secureUrl, format: "jpg", width: 10, height: 10, bytes: 1 });
+  const product = (images: Array<ReturnType<typeof image>>) => ProductModel.create({ slug: `p-${new mongoose.Types.ObjectId()}`, categoryId: new mongoose.Types.ObjectId(), name: { en: "Shirt", ar: "قميص" }, lifecycle: "published", images });
+
+  it("a line carrying its own snapshot returns it, and no catalog lookup is needed even if the product has since changed", async () => {
+    const live = await product([image("https://img.test/today.jpg")]);
+    const doc = await order({}, true, { productId: live._id, imageUrl: "https://img.test/at-placement.jpg" });
+    const find = vi.spyOn(ProductModel, "find");
+    const result = await get(doc, { headers: token(doc) });
+    expect(find).not.toHaveBeenCalled();
+    find.mockRestore();
+    expect(result.status).toBe(200);
+    expect((result.body as { lines: Array<{ imageUrl?: string }> }).lines[0]!.imageUrl).toBe("https://img.test/at-placement.jpg");
+  });
+
+  it("an older line without a snapshot falls back to its product's current primary image", async () => {
+    const live = await product([image("https://img.test/today.jpg")]);
+    const doc = await order({}, true, { productId: live._id });
+    const find = vi.spyOn(ProductModel, "find");
+    const result = await get(doc, { headers: token(doc) });
+    expect(find).toHaveBeenCalledTimes(1);
+    find.mockRestore();
+    expect((result.body as { lines: Array<{ imageUrl?: string }> }).lines[0]!.imageUrl).toBe("https://img.test/today.jpg");
+  });
+
+  it("a line with neither a snapshot nor a product (deleted) has no imageUrl key at all", async () => {
+    const doc = await order({}, true, { productId: new mongoose.Types.ObjectId() });
+    const result = await get(doc, { headers: token(doc) });
+    expect(result.status).toBe(200);
+    expect((result.body as { lines: Array<Record<string, unknown>> }).lines[0]).not.toHaveProperty("imageUrl");
+  });
+
+  it("a policy order's payment block never carries depositRequired", async () => {
+    const doc = await order({ payment: { method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1", amountReceived: new Decimal("40") } });
+    const result = await get(doc, { headers: token(doc) });
+    const payment = (result.body as { payment: Record<string, unknown> }).payment;
+    expect(payment).toMatchObject({ method: "INSTAPAY", status: "PARTIALLY_PAID", amountReceived: "40.00", remainingBalance: "60.00" });
+    expect(payment).not.toHaveProperty("depositRequired");
   });
 });
 

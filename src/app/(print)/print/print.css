@@ -60,6 +60,53 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * An invoice line's item cell: a fixed-size thumbnail box beside the name. The box has a set width and height, so a
+ * loaded, missing or failed image all give the same row height. The name block may shrink and wraps; it never pushes
+ * the thumbnail. Flex follows the document direction, so the box sits on the leading side in LTR and RTL alike.
+ */
+.print-sheet .line-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8pt;
+  min-width: 0;
+}
+
+.print-sheet .line-item-text {
+  flex: 1 1 auto;
+  min-width: 6rem;
+  overflow-wrap: anywhere;
+}
+
+.print-sheet .line-thumb {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 3px;
+  background: var(--st-surface);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet .line-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.print-sheet .line-thumb-placeholder {
+  width: 16px;
+  height: 16px;
+  color: var(--st-ink-muted);
+}
+
 .print-sheet tr,
 .print-sheet section {
   break-inside: avoid;

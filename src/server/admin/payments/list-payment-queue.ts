@@ -19,8 +19,8 @@ export interface PaymentQueueItemView extends Partial<PolicyPaymentFields> {
   proof?: { proofId: string; submittedAt: Date; signedUrl: string };
   /**
    * The receipt awaiting a decision, without its link — what staff verify an amount AGAINST. `amountClaimed` is what the
-   * customer says they transferred (deposit-policy orders only); it counts for nothing until staff verify an amount.
-   * Alongside it, a deposit-policy order carries the same `policy` / deposit fields the order's own payment block does.
+   * customer says they transferred (payment-policy orders only); it counts for nothing until staff verify an amount.
+   * Alongside it, a payment-policy order carries the same `policy` / amount fields the order's own payment block does.
    */
   pendingProof?: { proofId: string; amountClaimed?: string; submittedAt: Date };
   /**

@@ -13,13 +13,13 @@ export function packingSlipPaymentLine(paymentMethod: string): { text: string; e
 }
 
 /**
- * The extra invoice rows of a deposit-policy order, in print order. Empty for a legacy invoice, whose payment section
- * is the method and status line alone.
+ * The extra invoice rows of an order placed under a payment policy, in print order: what staff verified and what is
+ * still to pay. There is no "deposit required" row — the business has no deposit requirement. Empty for a legacy
+ * invoice, whose payment section is the method and status line alone.
  */
-export function invoiceDepositRows(payment: InvoiceDocument["payment"]): Array<{ label: string; amount: string }> {
+export function invoicePaymentRows(payment: InvoiceDocument["payment"]): Array<{ label: string; amount: string }> {
   if (!payment.policy) return [];
   return [
-    { label: "Deposit required", amount: payment.depositRequired ?? "0.00" },
     { label: "Amount received", amount: payment.amountReceived ?? "0.00" },
     { label: "Remaining balance", amount: payment.remainingBalance ?? "0.00" },
   ];

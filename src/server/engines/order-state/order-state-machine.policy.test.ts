@@ -4,20 +4,27 @@ import { describe, expect, it } from "vitest";
 import { assertPaymentTransition, assertTransition, canTransitionPayment, paymentAllowsTransition } from "./order-state-machine";
 import type { OrderStatus, PaymentStatus } from "./order-state.types";
 
-const policy = (received: string, deposit = "105") => ({ depositRequired: toMoney(deposit), amountReceived: toMoney(received) });
+const policy = (received: string, total = "1470") => ({ amountReceived: toMoney(received), total: toMoney(total) });
 
-describe("assertTransition — an order placed under the deposit policy", () => {
-  it("refuses CONFIRMED below the deposit, naming the deposit and the verified amount", () => {
-    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "PARTIALLY_PAID", policy: policy("104.99") })).toThrow(ConflictError);
-    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "PARTIALLY_PAID", policy: policy("50") })).toThrow(
-      "The required deposit (EGP 105.00) has not been verified — EGP 50.00 verified so far."
+describe("assertTransition — an order placed under the payment policy", () => {
+  it("refuses CONFIRMED while nothing is verified, whatever the payment status says (a pending receipt is not money)", () => {
+    for (const paymentStatus of ["AWAITING_PAYMENT", "SUBMITTED", "REJECTED"] as const) {
+      expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus, policy: policy("0") })).toThrow(ConflictError);
+    }
+    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "SUBMITTED", policy: policy("0") })).toThrow(
+      "No payment has been verified yet — verify a receipt before confirming."
     );
-    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "AWAITING_PAYMENT", policy: policy("0") })).toThrow(/EGP 0.00 verified so far/);
   });
 
-  it("allows CONFIRMED at and above the deposit, with the total not yet paid", () => {
-    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "PARTIALLY_PAID", policy: policy("105") })).not.toThrow();
-    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "VERIFIED", policy: policy("210") })).not.toThrow();
+  it("allows CONFIRMED with ANY verified amount — 500 of 1470 and 200 of 1470, no percentage, no minimum", () => {
+    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "PARTIALLY_PAID", policy: policy("500") })).not.toThrow();
+    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "PARTIALLY_PAID", policy: policy("200") })).not.toThrow();
+    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "PICKUP", paymentStatus: "PARTIALLY_PAID", policy: policy("0.01") })).not.toThrow();
+    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "VERIFIED", policy: policy("1470") })).not.toThrow();
+  });
+
+  it("a zero-total order is confirmable with nothing received", () => {
+    expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "AWAITING_PAYMENT", policy: policy("0", "0") })).not.toThrow();
   });
 
   it("allows every hand-over with the balance outstanding — no balance gate, no VERIFIED requirement", () => {
@@ -71,12 +78,13 @@ describe("assertTransition — a legacy (unstamped) order is judged exactly as b
 });
 
 describe("paymentAllowsTransition with a policy", () => {
-  it("gates CONFIRMED on depositMet, allows hand-over unless refunded", () => {
-    expect(paymentAllowsTransition("CONFIRMED", "PARTIALLY_PAID", { depositMet: false })).toBe(false);
-    expect(paymentAllowsTransition("CONFIRMED", "PARTIALLY_PAID", { depositMet: true })).toBe(true);
-    expect(paymentAllowsTransition("SHIPPED", "PARTIALLY_PAID", { depositMet: true })).toBe(true);
-    expect(paymentAllowsTransition("SHIPPED", "REFUNDED", { depositMet: true })).toBe(false);
-    expect(paymentAllowsTransition("CANCELLED", "REFUNDED", { depositMet: false })).toBe(true);
+  it("gates CONFIRMED on `confirmable`, allows hand-over unless refunded", () => {
+    expect(paymentAllowsTransition("CONFIRMED", "AWAITING_PAYMENT", { confirmable: false })).toBe(false);
+    expect(paymentAllowsTransition("CONFIRMED", "PARTIALLY_PAID", { confirmable: true })).toBe(true);
+    expect(paymentAllowsTransition("CONFIRMED", "REFUNDED", { confirmable: true })).toBe(false);
+    expect(paymentAllowsTransition("SHIPPED", "PARTIALLY_PAID", { confirmable: true })).toBe(true);
+    expect(paymentAllowsTransition("SHIPPED", "REFUNDED", { confirmable: true })).toBe(false);
+    expect(paymentAllowsTransition("CANCELLED", "REFUNDED", { confirmable: false })).toBe(true);
   });
 });
 
@@ -105,7 +113,7 @@ describe("payment transitions", () => {
     for (const from of ALL) for (const to of ALL) expect(canTransitionPayment(from, to)).toBe(legacyEdges[from].includes(to));
   });
 
-  it("the deposit-policy table is exactly as decided", () => {
+  it("the payment-policy table is exactly as decided", () => {
     for (const from of ALL) for (const to of ALL) expect(canTransitionPayment(from, to, true)).toBe(policyEdges[from].includes(to));
   });
 

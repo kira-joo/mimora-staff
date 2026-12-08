@@ -14,7 +14,7 @@ import type { WithTimestamps } from "../../../core/with-timestamps";
 import { recordSaleMovements, releaseStock, reserveStock } from "../../../engines/order-placement/reserve-stock";
 import { calculatePricing } from "../../../engines/pricing/calculate-pricing";
 import { evaluatePromotion } from "../../../engines/promotions/evaluate-promotion";
-import { depositSummary, isPolicyOrder, policyPaymentStatus, requiredDeposit } from "../../../engines/payment-policy/payment-policy";
+import { isPolicyOrder, paymentSummary, policyPaymentStatus } from "../../../engines/payment-policy/payment-policy";
 import { meetsOrderMinimum } from "../../../engines/shipping/resolve-shipping";
 import type { OrderEditDraftDto, SaveOrderEditDto } from "../../dto/edit-order.dto";
 import { currentDeliveryZone, loadEditFulfilment, priceEditFulfilment } from "./delivery";
@@ -40,30 +40,26 @@ const holdsStock = (status: OrderSchema["status"]): boolean => STOCK_EDIT_STATUS
 const amount = (value: Money | null | undefined): Money => value ?? ZERO;
 
 /**
- * The deposit picture of an order placed under the deposit policy — before and after an edit, so the console can say
- * what is now due. `undefined` for a legacy order, which has none. `amountReceived` is never touched by an edit.
+ * The payment picture of an order placed under the payment policy — before and after an edit, so the console can say
+ * what is now outstanding. `undefined` for a legacy order, which has none. `amountReceived` is never touched by an edit.
  */
-function depositBlock(order: Pick<OrderSchema, "total" | "payment">, status: OrderSchema["payment"]["status"], depositRequired: Money) {
+function paymentBlock(order: Pick<OrderSchema, "total" | "payment">, status: OrderSchema["payment"]["status"]) {
   const amountReceived = amount(order.payment.amountReceived);
-  const summary = depositSummary({ total: order.total, depositRequired, amountReceived });
+  const summary = paymentSummary({ total: order.total, amountReceived });
   return {
     paymentStatus: status,
-    depositRequired: depositRequired.toFixed(2),
     amountReceived: amountReceived.toFixed(2),
-    depositOutstanding: summary.depositOutstanding.toFixed(2),
     remainingBalance: summary.remainingBalance.toFixed(2),
     overpaid: summary.overpaid.toFixed(2),
   };
 }
 
-/** What the edit leaves the payment fields as: a recomputed deposit, and a status that follows the verified money when it can. */
-function editedPayment(order: OrderSchema, nextTotal: Money) {
-  const depositRequired = requiredDeposit(nextTotal);
+/** The payment status the edit leaves: it follows the verified money against the new total when that can change. */
+function editedPaymentStatus(order: OrderSchema, nextTotal: Money): OrderSchema["payment"]["status"] {
   const settled = order.payment.status === "PARTIALLY_PAID" || order.payment.status === "VERIFIED";
-  const status = settled
+  return settled
     ? policyPaymentStatus({ hasPendingProof: false, amountReceived: amount(order.payment.amountReceived), total: nextTotal, lastProofRejected: false })
     : order.payment.status;
-  return { depositRequired, status };
 }
 
 async function loadEditable(id: string) {
@@ -94,8 +90,8 @@ export async function getEditableOrder(id: string) {
       /** The order's fulfilment status, and whether saving a quantity change will move stock (false once the goods have left or the order is cancelled). */
       orderStatus: order.status,
       stockAdjusts: holdsStock(order.status),
-      /** Deposit-policy orders only: what is due now, so the editor can show the effect of a change. */
-      ...(isPolicyOrder(order) ? { deposit: depositBlock(order, order.payment.status, amount(order.payment.depositRequired)) } : {}),
+      /** Policy-stamped orders only: what is received and still owed, so the editor can show the effect of a change. */
+      ...(isPolicyOrder(order) ? { payment: paymentBlock(order, order.payment.status) } : {}),
     });
   });
 }
@@ -164,15 +160,13 @@ async function prepare(id: string, draft: OrderEditDraftDto, now: Date) {
   }
   const before = { ...totals(order), lines: previous.map(lineView), address: order.fulfilment.addressSnapshot, notes: order.notes ?? "" };
   const after = { ...totals(nextOrder), lines: (priced?.lines ?? previous).map(lineView), address: nextOrder.fulfilment.addressSnapshot, notes };
-  // A deposit-policy order recomputes its deposit from the new total (a total that did not change keeps its snapshot);
-  // a legacy order has no deposit and never carries this block. `amountReceived` is never touched.
-  const edited = isPolicyOrder(order) ? (monetary ? editedPayment(order, nextOrder.total) : { depositRequired: amount(order.payment.depositRequired), status: order.payment.status }) : undefined;
-  const deposit = edited
-    ? { before: depositBlock(order, order.payment.status, amount(order.payment.depositRequired)), after: depositBlock(nextOrder, edited.status, edited.depositRequired) }
-    : undefined;
-  const summary = { before, ...after, totalChange: nextOrder.total.minus(order.total).toFixed(2), ...(deposit ? { deposit } : {}) };
+  // A stamped order re-derives its payment status from the verified money against the new total (a total that did not
+  // change keeps its status); a legacy order never carries this block. `amountReceived` is never touched.
+  const editedStatus = isPolicyOrder(order) ? (monetary ? editedPaymentStatus(order, nextOrder.total) : order.payment.status) : undefined;
+  const payment = editedStatus ? { before: paymentBlock(order, order.payment.status), after: paymentBlock(nextOrder, editedStatus) } : undefined;
+  const summary = { before, ...after, totalChange: nextOrder.total.minus(order.total).toFixed(2), ...(payment ? { payment } : {}) };
   if (hash(before) === hash(after) && String(order.fulfilment.zoneId) === String(nextOrder.fulfilment.zoneId)) throw new ConflictError("There are no changes to save.");
-  return { order, previous, priced, nextOrder, notes, revision, updatedAt, edited,
+  return { order, previous, priced, nextOrder, notes, revision, updatedAt, editedStatus,
     quote: { ...summary, digest: hash([revision, summary, nextOrder.fulfilment.zoneId, nextOrder.fulfilment.promisedWindow, nextOrder.fulfilment.dispatchBy]) } };
 }
 
@@ -224,22 +218,22 @@ export type EditableOrder = Awaited<ReturnType<typeof getEditableOrder>>;
 export async function saveOrderEdit(id: string, draft: SaveOrderEditDto, staffId: string, now: Date) {
   return withTransaction(async (tx) => {
     await backOffBeforeRetry(tx.attempt);
-    const { order, previous, priced, nextOrder, notes, updatedAt, quote, edited } = await prepare(id, draft, now);
+    const { order, previous, priced, nextOrder, notes, updatedAt, quote, editedStatus } = await prepare(id, draft, now);
     if (draft.quoteDigest !== quote.digest) throw new ConflictError("The current quote has changed. Preview the order again before saving.");
 
     /*
      * Claim the version before touching any stock. Concurrent transitions, verifications, refunds and competing edits
      * all write this same order, so the filter pins everything the edit decided on: the fulfilment status, the payment
-     * status (and, for a deposit-policy order, the verified amount), and the version. `amountReceived` and the proofs
-     * are never written here — only the deposit snapshot and, when the verified money now says so, the payment status.
+     * status (and, for a stamped order, the verified amount), and the version. `amountReceived` and the proofs
+     * are never written here — only, when the verified money now says so, the payment status.
      */
     await orderRepository.updateAtomic({
       _id: order._id, updatedAt: updatedAt ?? { $exists: false }, status: order.status, "payment.status": order.payment.status,
-      ...(edited ? { "payment.amountReceived": Number(amount(order.payment.amountReceived).toFixed(2)) } : {}),
+      ...(editedStatus ? { "payment.amountReceived": Number(amount(order.payment.amountReceived).toFixed(2)) } : {}),
     }, {
       $set: {
         notes, subtotal: nextOrder.subtotal, discount: nextOrder.discount, tax: nextOrder.tax, total: nextOrder.total, fulfilment: nextOrder.fulfilment,
-        ...(edited ? { "payment.depositRequired": edited.depositRequired, "payment.status": edited.status } : {}),
+        ...(editedStatus ? { "payment.status": editedStatus } : {}),
       },
     });
 
@@ -274,13 +268,13 @@ export async function saveOrderEdit(id: string, draft: SaveOrderEditDto, staffId
           .filter((field) => before.address?.[field as keyof NonNullable<typeof before.address>] !== after.address?.[field as keyof NonNullable<typeof after.address>]),
         deliveryZone: { before: order.fulfilment.zoneId, after: nextOrder.fulfilment.zoneId },
         stockAdjusted, ...(stockNote ? { stockNote } : {}), orderStatus: order.status,
-        ...(quote.deposit ? { deposit: quote.deposit } : {}),
+        ...(quote.payment ? { payment: quote.payment } : {}),
       },
     });
     await appendOrderTimelineEntry(order._id, {
       type: "ORDER_EDITED", at: now, actorType: "STAFF", actorId,
-      metadata: { previousTotal: before.total, total: quote.total, stockAdjusted, ...(stockNote ? { stockNote } : {}), ...(quote.deposit ? { depositRequiredBefore: quote.deposit.before.depositRequired, depositRequiredAfter: quote.deposit.after.depositRequired } : {}) },
+      metadata: { previousTotal: before.total, total: quote.total, stockAdjusted, ...(stockNote ? { stockNote } : {}) },
     });
-    return tx.complete({ orderId: id, total: quote.total, stockAdjusted, ...(quote.deposit ? { deposit: quote.deposit } : {}) });
+    return tx.complete({ orderId: id, total: quote.total, stockAdjusted, ...(quote.payment ? { payment: quote.payment } : {}) });
   }, { maxRetries: CONTENDED_MAX_RETRIES });
 }

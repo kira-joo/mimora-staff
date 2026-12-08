@@ -1,18 +1,18 @@
 import mongoose from "mongoose";
 import { NextRequest } from "next/server";
-import { toMoney } from "@kira-joo/toolkit-common";
+import { AssetProviderType, toMoney } from "@kira-joo/toolkit-common";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectToDatabase } from "src/server/core/db/connect";
-import { OrderModel } from "src/server/commerce/order.schema";
+import { OrderLineModel, OrderModel } from "src/server/commerce/order.schema";
+import { ProductModel } from "src/server/catalog/product.schema";
 import { PaymentProofModel } from "src/server/commerce/payment-proof.schema";
 import { IdempotencyRecordModel } from "src/server/commerce/idempotency-record.schema";
 import { PaymentSettingsModel } from "src/server/fulfilment/payment-settings.schema";
-import { requiredDeposit } from "src/server/engines/payment-policy/payment-policy";
 import { AppPermission, CustomPermission } from "src/common/authorization/authorization-registry";
 import { removeHarnessStaff, signInAsOwner, signInWithPermissions, type AdminCaller, type RouteHandler } from "../test-support/admin-route-harness";
 
 /**
- * The deposit-policy surface, through the real routes: verify / reject bodies, the payment-settings invariants, the
+ * The payment-policy surface, through the real routes: verify / reject bodies, the payment-settings invariants, the
  * storefront's method list, the admin order detail, the payments queue and the list filter. Plus the negative cases —
  * permission is enforced, and an unsafe configuration is refused with field errors and writes nothing.
  */
@@ -28,6 +28,7 @@ process.env.STAFF_JWT_SECRET ??= "test-staff-secret-at-least-32-characters-long"
 
 const putVerify = (await import("./[id]/payment/verify/route")).PUT as RouteHandler;
 const putReject = (await import("./[id]/payment/reject/route")).PUT as RouteHandler;
+const putStatus = (await import("./[id]/status/route")).PUT as RouteHandler;
 const getDetail = (await import("./[id]/route")).GET as RouteHandler;
 const getList = (await import("./route")).GET as RouteHandler;
 const getBoard = (await import("./board/route")).GET as RouteHandler;
@@ -56,7 +57,7 @@ async function seedOrder(options: { stamped?: boolean; paymentStatus?: PaymentSt
       method: stamped ? "INSTAPAY" : "WALLET_TRANSFER",
       status: options.paymentStatus ?? "SUBMITTED",
       destinationSnapshot: { number: "01000000000" },
-      ...(stamped ? { policy: "DEPOSIT_50_V1", depositRequired: requiredDeposit(toMoney(total)), amountReceived: toMoney(options.received ?? "0") } : {}),
+      ...(stamped ? { policy: "DEPOSIT_50_V1", amountReceived: toMoney(options.received ?? "0") } : {}),
     },
     timeline: [{ type: "ORDER_PLACED", at: new Date(), actorType: "CUSTOMER" }],
   });
@@ -75,7 +76,7 @@ async function seedProof(orderId: mongoose.Types.ObjectId, claimed?: string, sta
 
 let owner: AdminCaller;
 const call = (handler: RouteHandler, path: string, init?: Parameters<AdminCaller["call"]>[2]) => owner.call(handler, path, init);
-const wipe = () => Promise.all([OrderModel.deleteMany({}), PaymentProofModel.deleteMany({}), IdempotencyRecordModel.deleteMany({}), PaymentSettingsModel.deleteMany({})]);
+const wipe = () => Promise.all([OrderModel.deleteMany({}), OrderLineModel.deleteMany({}), ProductModel.deleteMany({}), PaymentProofModel.deleteMany({}), IdempotencyRecordModel.deleteMany({}), PaymentSettingsModel.deleteMany({})]);
 
 beforeAll(async () => {
   await connectToDatabase();
@@ -90,7 +91,7 @@ beforeEach(async () => {
 });
 
 describe("PUT /api/admin/orders/:id/payment/verify", () => {
-  it("a deposit-policy order is verified with { proofId, amount }, answering the order with its deposit position", async () => {
+  it("a payment-policy order is verified with { proofId, amount }, answering the order with its payment position", async () => {
     const order = await seedOrder();
     const proof = await seedProof(order._id, "150");
     const id = order._id.toString();
@@ -277,7 +278,7 @@ describe("GET /api/storefront/payment-methods", () => {
 });
 
 describe("GET /api/admin/orders/:id — the payment block", () => {
-  it("a deposit-policy order carries the deposit fields and every proof with its id, amounts and reviewer", async () => {
+  it("a payment-policy order carries the amount fields (and no deposit fields) and every proof with its id, amounts and reviewer", async () => {
     const order = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "100" });
     const reviewer = new mongoose.Types.ObjectId();
     const verified = await seedProof(order._id, "120", "VERIFIED", "100");
@@ -289,8 +290,9 @@ describe("GET /api/admin/orders/:id — the payment block", () => {
 
     expect(body.payment).toMatchObject({
       method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1",
-      depositRequired: "100.00", amountReceived: "100.00", depositOutstanding: "0.00", remainingBalance: "100.00", overpaid: "0.00", depositMet: true,
+      amountReceived: "100.00", remainingBalance: "100.00", overpaid: "0.00",
     });
+    for (const gone of ["depositRequired", "depositOutstanding", "depositMet"]) expect(body.payment).not.toHaveProperty(gone);
     expect(body.payment.proofs).toHaveLength(2);
     expect(body.payment.proofs[0]).toMatchObject({ proofId: verified._id.toString(), status: "VERIFIED", amountClaimed: "120.00", amountVerified: "100.00", reviewedBy: reviewer.toString() });
     expect(body.payment.proofs[1]).toMatchObject({ proofId: rejected._id.toString(), status: "REJECTED", amountClaimed: "50.00" });
@@ -299,16 +301,35 @@ describe("GET /api/admin/orders/:id — the payment block", () => {
     expect(body.paymentProofs.find((proof: { proofId: string }) => proof.proofId === verified._id.toString())).toMatchObject({ amountClaimed: "120", amountVerified: "100" });
   });
 
-  it("a caller without Payment.verify still sees the deposit position and proof rows, but never a receipt link", async () => {
+  it("a caller without Payment.verify still sees the payment position and proof rows, but never a receipt link", async () => {
     const order = await seedOrder({ paymentStatus: "SUBMITTED" });
     await seedProof(order._id, "120");
     const id = order._id.toString();
     const clerk = await signInWithPermissions([AppPermission.ORDER.READ_ONE]);
     const body = await (await clerk.call(getDetail, `/api/admin/orders/${id}`, { params: { id } })).json();
-    expect(body.payment.depositRequired).toBe("100.00");
+    expect(body.payment.amountReceived).toBe("0.00");
     expect(body.payment.proofs).toHaveLength(1);
     expect(body.paymentProofs).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain("signed.example");
+  });
+
+  it("order lines show their placement-time image snapshot, and only a line without one asks the live catalog", async () => {
+    const order = await seedOrder();
+    const id = order._id.toString();
+    const image = (secureUrl: string) => ({ provider: AssetProviderType.CLOUDINARY, publicId: "p", secureUrl, format: "jpg", width: 10, height: 10, bytes: 1 });
+    const live = await ProductModel.create({ slug: `p-${new mongoose.Types.ObjectId()}`, categoryId: new mongoose.Types.ObjectId(), name: { en: "Live", ar: "ح" }, lifecycle: "published", images: [image("https://img.test/live.jpg")] });
+    const line = (lineNumber: number, extra: Record<string, unknown>) =>
+      ({ orderId: order._id, lineNumber, variantId: new mongoose.Types.ObjectId(), sku: `S${lineNumber}`, productName: "P", variantDescription: "M", quantity: 1, unitPrice: toMoney("10"), lineTotal: toMoney("10"), ...extra });
+    await OrderLineModel.create([line(1, { productId: live._id, imageUrl: "https://img.test/snapshot.jpg" }), line(2, { productId: live._id })]);
+
+    const body = await (await call(getDetail, `/api/admin/orders/${id}`, { params: { id } })).json();
+    expect(body.lines.map((entry: { imageUrl?: string }) => entry.imageUrl)).toEqual(["https://img.test/snapshot.jpg", "https://img.test/live.jpg"]);
+
+    // Every line snapshotted: the catalog is not read for images at all (the live product's image is ignored).
+    await OrderLineModel.updateOne({ orderId: order._id, lineNumber: 2 }, { $set: { imageUrl: "https://img.test/snapshot-2.jpg" } });
+    await ProductModel.updateOne({ _id: live._id }, { $set: { images: [image("https://img.test/changed.jpg")] } });
+    const again = await (await call(getDetail, `/api/admin/orders/${id}`, { params: { id } })).json();
+    expect(again.lines.map((entry: { imageUrl?: string }) => entry.imageUrl)).toEqual(["https://img.test/snapshot.jpg", "https://img.test/snapshot-2.jpg"]);
   });
 
   it("LEGACY: the payment block is exactly the stored one — no policy keys, no proofs", async () => {
@@ -320,7 +341,7 @@ describe("GET /api/admin/orders/:id — the payment block", () => {
 });
 
 describe("GET /api/admin/payments/queue", () => {
-  it("a stamped order carries the pending receipt (id, claim, time) and the deposit position; a legacy one carries neither", async () => {
+  it("a stamped order carries the pending receipt (id, claim, time) and the payment position; a legacy one carries neither", async () => {
     const stamped = await seedOrder({ paymentStatus: "SUBMITTED", received: "0" });
     const proof = await seedProof(stamped._id, "100");
     const legacy = await seedOrder({ stamped: false, paymentStatus: "SUBMITTED" });
@@ -332,8 +353,9 @@ describe("GET /api/admin/payments/queue", () => {
     expect(stampedItem).toMatchObject({
       pendingProof: { proofId: proof._id.toString(), amountClaimed: "100.00" },
       proof: { proofId: proof._id.toString() },
-      policy: "DEPOSIT_50_V1", depositRequired: "100.00", amountReceived: "0.00", depositOutstanding: "100.00", remainingBalance: "200.00",
+      policy: "DEPOSIT_50_V1", amountReceived: "0.00", remainingBalance: "200.00",
     });
+    expect(stampedItem).not.toHaveProperty("depositRequired");
     expect(stampedItem.pendingProof.submittedAt).toEqual(expect.any(String));
     const legacyItem = body.data.find((item: { orderId: string }) => item.orderId === legacy._id.toString());
     expect(legacyItem.policy).toBeUndefined();
@@ -355,19 +377,70 @@ describe("GET /api/admin/orders — payment status filter", () => {
   });
 });
 
-describe("GET /api/admin/orders/board — the card's deposit gate", () => {
-  it("a stamped card says whether its deposit is verified; a legacy card carries no depositPolicy", async () => {
-    const unmet = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "50" }); // deposit 100
-    const met = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "100" });
+describe("GET /api/admin/orders/board — the card's confirmation gate", () => {
+  it("a stamped card says whether any payment is verified; a legacy card carries no paymentPolicy", async () => {
+    const none = await seedOrder({ paymentStatus: "SUBMITTED", received: "0" });
+    const some = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "50" }); // 50 of 200: enough
     const legacy = await seedOrder({ stamped: false, paymentStatus: "VERIFIED" });
 
     const body = await (await call(getBoard, "/api/admin/orders/board")).json();
 
     const cards = body.columns.flatMap((column: { orders: Array<{ _id: string }> }) => column.orders);
     const card = (order: { _id: mongoose.Types.ObjectId }) => cards.find((entry: { _id: string }) => entry._id === order._id.toString());
-    expect(card(unmet).depositPolicy).toEqual({ depositMet: false });
-    expect(card(met).depositPolicy).toEqual({ depositMet: true });
-    expect(card(legacy).depositPolicy).toBeUndefined();
-    expect(card(met).paymentStatus).toBe("PARTIALLY_PAID");
+    expect(card(none).paymentPolicy).toEqual({ confirmable: false });
+    expect(card(some).paymentPolicy).toEqual({ confirmable: true });
+    expect(card(legacy).paymentPolicy).toBeUndefined();
+    expect(card(some)).not.toHaveProperty("depositPolicy");
+    expect(card(some).paymentStatus).toBe("PARTIALLY_PAID");
+  });
+});
+
+describe("PUT /api/admin/orders/:id/status — confirming a payment-policy order", () => {
+  const confirm = (caller: AdminCaller, id: string) => caller.call(putStatus, `/api/admin/orders/${id}/status`, { method: "PUT", params: { id }, body: { status: "CONFIRMED" } });
+
+  it("confirms the 1470 order with 500 verified (partially paid); the payment stays PARTIALLY_PAID and the detail shows received 500, remaining 970", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "SUBMITTED" });
+    const proof = await seedProof(order._id, "500");
+    const id = order._id.toString();
+    expect((await call(putVerify, `/api/admin/orders/${id}/payment/verify`, { method: "PUT", params: { id }, body: { proofId: proof._id.toString(), amount: "500" } })).status).toBe(200);
+
+    const response = await confirm(owner, id);
+
+    expect(response.status).toBe(200);
+    const detail = await (await call(getDetail, `/api/admin/orders/${id}`, { params: { id } })).json();
+    expect(detail).toMatchObject({ status: "CONFIRMED", total: "1470" });
+    expect(detail.payment).toMatchObject({ status: "PARTIALLY_PAID", amountReceived: "500.00", remainingBalance: "970.00", overpaid: "0.00" });
+    expect(detail.payment).not.toHaveProperty("depositRequired");
+  });
+
+  it("confirms with 200 verified too — there is no minimum", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "PARTIALLY_PAID", received: "200" });
+    expect((await confirm(owner, order._id.toString())).status).toBe(200);
+    expect((await OrderModel.findById(order._id).lean())?.status).toBe("CONFIRMED");
+  });
+
+  it("refuses (409) while only an unverified receipt exists, and amountReceived stays 0", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "SUBMITTED" });
+    await seedProof(order._id, "1470");
+    const response = await confirm(owner, order._id.toString());
+    expect(response.status).toBe(409);
+    expect(JSON.stringify(await response.json())).toContain("No payment has been verified yet");
+    const after = await OrderModel.findById(order._id).lean();
+    expect(after?.status).toBe("PLACED");
+    expect(asNumber(after?.payment.amountReceived)).toBe(0);
+  });
+
+  it("a caller without Order.transition is refused (403) even though money is verified — the order stays PLACED", async () => {
+    const order = await seedOrder({ total: "1470.00", paymentStatus: "PARTIALLY_PAID", received: "500" });
+    const clerk = await signInWithPermissions([AppPermission.ORDER.READ, AppPermission.ORDER.READ_ONE, CustomPermission.PAYMENT_VERIFY]);
+    const response = await confirm(clerk, order._id.toString());
+    expect(response.status).toBe(403);
+    expect((await OrderModel.findById(order._id).lean())?.status).toBe("PLACED");
+  });
+
+  it("LEGACY: an unstamped order is confirmed with no money at all, exactly as before", async () => {
+    const order = await seedOrder({ stamped: false, paymentStatus: "AWAITING_PAYMENT" });
+    expect((await confirm(owner, order._id.toString())).status).toBe(200);
+    expect((await OrderModel.findById(order._id).lean())?.status).toBe("CONFIRMED");
   });
 });

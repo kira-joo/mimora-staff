@@ -39,7 +39,7 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
   const [previewFailed, setPreviewFailed] = useState(false);
   const keys = useActionKeys();
   const amount = format.money(item.expectedAmount);
-  // A deposit-policy order is verified for an amount staff confirm, receipt by receipt; a legacy order as a whole.
+  // A payment-policy order is verified for an amount staff confirm, receipt by receipt; a legacy order as a whole.
   const deposit = depositFieldsOf(item);
   const pendingProof = deposit ? item.pendingProof : undefined;
   const [verifiedAmount, setVerifiedAmount] = useState(() => verifyAmountDefault(pendingProof));
@@ -215,7 +215,7 @@ export function ReviewPaymentDrawer({ item, titleId, descriptionId, resolve, dis
             inputMode="decimal"
             dir="ltr"
             className="st-figure"
-            description="The amount you saw arrive. Only this counts toward the deposit."
+            description="The amount you saw arrive. Only this counts as received."
             disabled={!pendingProof}
             value={verifiedAmount}
             error={amountError}

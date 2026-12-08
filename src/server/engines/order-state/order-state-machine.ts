@@ -1,7 +1,7 @@
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
 import type { Money } from "@kira-joo/toolkit-common";
 import type { OrderTimelineEventType } from "../../commerce/order.schema";
-import { depositShortfallMessage } from "../payment-policy/payment-policy";
+import { NO_VERIFIED_PAYMENT_MESSAGE, policyConfirmable } from "../payment-policy/payment-policy";
 import type { FulfilmentMode, OrderStatus, PaymentStatus } from "./order-state.types";
 
 /**
@@ -134,22 +134,23 @@ const PAYMENT_SETTLED_STATUSES: readonly PaymentStatus[] = ["NOT_REQUIRED", "VER
  * map says which fulfilment edges exist and this says when a hand-over edge
  * may be taken. Cancellation and the pre-hand-over steps are never gated.
  */
-export function paymentAllowsTransition(to: OrderStatus, paymentStatus: PaymentStatus, policy?: { depositMet: boolean }): boolean {
-  if (policy) return policyPaymentGate(to, paymentStatus, policy.depositMet) === undefined;
+export function paymentAllowsTransition(to: OrderStatus, paymentStatus: PaymentStatus, policy?: { confirmable: boolean }): boolean {
+  if (policy) return policyPaymentGate(to, paymentStatus, policy.confirmable) === undefined;
   if (!PAYMENT_GATED_STATUSES.includes(to)) return true;
   return PAYMENT_SETTLED_STATUSES.includes(paymentStatus);
 }
 
 /**
- * The rule for an order placed under the deposit policy; `undefined` means the transition is allowed, otherwise the
- * reason it is not. CONFIRMED needs the deposit verified. A hand-over needs nothing more than money not having been
+ * The rule for an order placed under the payment policy; `undefined` means the transition is allowed, otherwise the
+ * reason it is not. CONFIRMED needs SOME verified money (`policyConfirmable`) and a payment that was not refunded —
+ * no percentage, no minimum, no remaining-balance check. A hand-over needs nothing more than money not having been
  * refunded away — the remaining balance is the customer's to transfer before shipping, never a gate on staff. A
  * refunded order is never confirmed or handed over. Cancelling and every other step are never gated.
  */
-function policyPaymentGate(to: OrderStatus, paymentStatus: PaymentStatus, depositMet: boolean): string | undefined {
+function policyPaymentGate(to: OrderStatus, paymentStatus: PaymentStatus, confirmable: boolean): string | undefined {
   if (to === "CONFIRMED") {
     if (paymentStatus === "REFUNDED") return "Payment was refunded — this order cannot be confirmed.";
-    if (!depositMet) return "The required deposit has not been verified.";
+    if (!confirmable) return NO_VERIFIED_PAYMENT_MESSAGE;
     return undefined;
   }
   if (PAYMENT_GATED_STATUSES.includes(to) && paymentStatus === "REFUNDED") return "Payment was refunded — this order cannot be handed over.";
@@ -163,11 +164,11 @@ export interface TransitionContext {
   /** The order's current `payment.status`. Required so no caller can validate a transition without the payment rule. */
   paymentStatus: PaymentStatus;
   /**
-   * Present exactly when the order was placed under the deposit policy (`payment.policy` is stamped): the deposit
-   * snapshot and the verified money, which decide whether it may be confirmed. Absent for a legacy order, which is
-   * then judged by `paymentStatus` alone, exactly as before.
+   * Present exactly when the order was placed under the payment policy (`payment.policy` is stamped): the verified
+   * money and the order total, which decide whether it may be confirmed. Absent for a legacy order, which is then
+   * judged by `paymentStatus` alone, exactly as before.
    */
-  policy?: { depositRequired: Money; amountReceived: Money };
+  policy?: { amountReceived: Money; total: Money };
   reason?: string;
 }
 
@@ -226,9 +227,8 @@ export function assertTransition(context: TransitionContext): void {
   }
 
   if (policy) {
-    const depositMet = policy.amountReceived.greaterThanOrEqualTo(policy.depositRequired);
-    const refusal = policyPaymentGate(to, paymentStatus, depositMet);
-    if (refusal) throw new ConflictError(to === "CONFIRMED" && paymentStatus !== "REFUNDED" ? depositShortfallMessage(policy.depositRequired, policy.amountReceived) : refusal);
+    const refusal = policyPaymentGate(to, paymentStatus, policyConfirmable(policy));
+    if (refusal) throw new ConflictError(refusal);
   } else if (!paymentAllowsTransition(to, paymentStatus)) {
     throw new ConflictError("Payment has not been verified — verify the receipt before shipping.");
   }
@@ -300,12 +300,12 @@ const ALLOWED_PAYMENT_TRANSITIONS: Readonly<Record<PaymentStatus, readonly Payme
   REJECTED: ["AWAITING_PAYMENT", "SUBMITTED"],
   VERIFIED: ["REFUNDED"],
   REFUNDED: [],
-  // Deposit-policy orders only — see ALLOWED_POLICY_PAYMENT_TRANSITIONS. No legacy edge reaches or leaves it.
+  // Policy-stamped orders only — see ALLOWED_POLICY_PAYMENT_TRANSITIONS. No legacy edge reaches or leaves it.
   PARTIALLY_PAID: [],
 };
 
 /**
- * The edges of an order placed under the deposit policy. Separate from the legacy map above so that map — and every
+ * The edges of an order placed under the payment policy. Separate from the legacy map above so that map — and every
  * legacy order's behaviour — is untouched. The status of such an order is mostly RECOMPUTED from the verified money
  * (`policyPaymentStatus`); this map is the guard on the edges a single action can take.
  *

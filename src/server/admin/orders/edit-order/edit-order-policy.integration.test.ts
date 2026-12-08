@@ -1,5 +1,5 @@
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
-import { toMoney } from "@kira-joo/toolkit-common";
+import { AssetProviderType, toMoney } from "@kira-joo/toolkit-common";
 import { Decimal } from "decimal.js";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -32,8 +32,8 @@ process.env.STORE_TIMEZONE = "Africa/Cairo";
  * Edit Order is available for EVERY status and payment state. What changes with the status is what an edit may touch:
  * stock moves only while the order holds stock and the goods have not left; once an order has shipped (or was
  * completed or cancelled) its lines and totals are corrected on the record alone, its dates, tracking, status and
- * timeline history are left exactly as they were. A deposit-policy order recomputes its deposit from the new total and
- * never has its received amount or its proofs touched.
+ * timeline history are left exactly as they were. A payment-policy order re-derives its payment status from the new total
+ * and never has its received amount or its proofs touched; no deposit is computed or stored.
  */
 const customer: CustomerIdentity = { _id: new mongoose.Types.ObjectId().toString(), name: "Test Customer", phone: "+201000000000" };
 const staffId = new mongoose.Types.ObjectId().toString();
@@ -49,7 +49,7 @@ const wipe = () => Promise.all(MODELS.map((model) => (model as unknown as typeof
 
 interface Seeded { orderId: string; variantId: string; variant: mongoose.Document & { _id: mongoose.Types.ObjectId }; zones: Array<{ _id: mongoose.Types.ObjectId }> }
 
-/** Places a real order through the real service (so lines, stock movements, the tax snapshot and the deposit are all genuine), at 100.00 per unit. */
+/** Places a real order through the real service (so lines, stock movements, the tax snapshot and the payment stamp are all genuine), at 100.00 per unit. */
 async function placeOrder(options: { mode?: "DELIVERY" | "PICKUP"; quantity?: number; stock?: number } = {}): Promise<Seeded> {
   const mode = options.mode ?? "PICKUP";
   await FulfilmentSettingsModel.create({
@@ -197,33 +197,37 @@ describe("an order that still holds its stock moves stock exactly as before", ()
   }
 });
 
-describe("editing a deposit-policy order", () => {
-  it("recomputes the deposit from the new total, leaves the verified amount alone, and reports before and after", async () => {
-    const seed = await placeOrder({ quantity: 2 }); // pickup, total 200 → deposit 100
+describe("editing a payment-policy order", () => {
+  it("leaves the verified amount alone, writes no deposit, and reports the payment before and after", async () => {
+    const seed = await placeOrder({ quantity: 2 }); // pickup, total 200
     await OrderModel.updateOne({ _id: seed.orderId }, { $set: { "payment.status": "PARTIALLY_PAID", "payment.amountReceived": 100 } });
     const proof = await PaymentProofModel.create({ orderId: seed.orderId, submittedAt: placedAt, asset: { publicId: "p", format: "jpg", bytes: 1, mimeType: "image/jpeg", filename: "r.jpg" }, status: "VERIFIED", amountClaimed: toMoney(100), amountVerified: toMoney(100) });
 
-    const { quote, saved } = await editQuantity(seed, 3); // total 300 → deposit 150
+    const { quote, saved } = await editQuantity(seed, 3); // total 300
 
     const expected = {
-      before: { paymentStatus: "PARTIALLY_PAID", depositRequired: "100.00", amountReceived: "100.00", depositOutstanding: "0.00", remainingBalance: "100.00", overpaid: "0.00" },
-      after: { paymentStatus: "PARTIALLY_PAID", depositRequired: "150.00", amountReceived: "100.00", depositOutstanding: "50.00", remainingBalance: "200.00", overpaid: "0.00" },
+      before: { paymentStatus: "PARTIALLY_PAID", amountReceived: "100.00", remainingBalance: "100.00", overpaid: "0.00" },
+      after: { paymentStatus: "PARTIALLY_PAID", amountReceived: "100.00", remainingBalance: "200.00", overpaid: "0.00" },
     };
-    expect(quote.deposit).toEqual(expected);
-    expect(saved.deposit).toEqual(expected);
+    expect(quote.payment).toEqual(expected);
+    expect(saved.payment).toEqual(expected);
+    expect(quote).not.toHaveProperty("deposit");
 
     const after = (await reload(seed.orderId))!;
-    expect(asNumber(after.payment.depositRequired)).toBe(150);
+    expect(after.payment).not.toHaveProperty("depositRequired");
     expect(asNumber(after.payment.amountReceived)).toBe(100); // never touched
     expect(after.payment.status).toBe("PARTIALLY_PAID");
     // The proof is exactly as it was.
     const proofAfter = await PaymentProofModel.findById(proof._id).lean();
     expect(proofAfter).toMatchObject({ status: "VERIFIED" });
     expect(asNumber(proofAfter?.amountVerified)).toBe(100);
-    // The audit records the deposit before and after.
+    // The audit records the payment before and after.
     const audit = await ActivityLogModel.findOne({ entityId: seed.orderId, action: "edit" }).lean();
-    expect(audit?.changes).toMatchObject({ deposit: expected });
-    expect(after.timeline.at(-1)?.metadata).toMatchObject({ depositRequiredBefore: "100.00", depositRequiredAfter: "150.00" });
+    expect(audit?.changes).toMatchObject({ payment: expected });
+    const metadata = after.timeline.at(-1)?.metadata as Record<string, unknown>;
+    expect(metadata).toMatchObject({ previousTotal: "200.00", total: "300.00" });
+    expect(metadata).not.toHaveProperty("depositRequiredBefore");
+    expect(metadata).not.toHaveProperty("depositRequiredAfter");
   });
 
   it("a fully paid order whose total rises becomes PARTIALLY_PAID, and can take another proof", async () => {
@@ -232,8 +236,8 @@ describe("editing a deposit-policy order", () => {
 
     const { quote } = await editQuantity(seed, 3);
 
-    expect(quote.deposit?.before.paymentStatus).toBe("VERIFIED");
-    expect(quote.deposit?.after).toMatchObject({ paymentStatus: "PARTIALLY_PAID", remainingBalance: "100.00" });
+    expect(quote.payment?.before.paymentStatus).toBe("VERIFIED");
+    expect(quote.payment?.after).toMatchObject({ paymentStatus: "PARTIALLY_PAID", remainingBalance: "100.00" });
     const after = (await reload(seed.orderId))!;
     expect(after.payment.status).toBe("PARTIALLY_PAID");
     expect(asNumber(after.payment.amountReceived)).toBe(200);
@@ -252,29 +256,29 @@ describe("editing a deposit-policy order", () => {
     const seed = await placeOrder({ quantity: 3 });
     await OrderModel.updateOne({ _id: seed.orderId }, { $set: { "payment.status": "PARTIALLY_PAID", "payment.amountReceived": 250 } });
     const { quote } = await editQuantity(seed, 2); // total 200, received 250
-    expect(quote.deposit?.after).toMatchObject({ overpaid: "50.00", remainingBalance: "0.00", amountReceived: "250.00" });
+    expect(quote.payment?.after).toMatchObject({ overpaid: "50.00", remainingBalance: "0.00", amountReceived: "250.00" });
     const after = (await reload(seed.orderId))!;
     expect(asNumber(after.refundedTotal ?? 0)).toBe(0);
     expect(asNumber(after.payment.amountReceived)).toBe(250);
   });
 
-  it("an order with a pending receipt keeps its SUBMITTED status through an edit (only the deposit is recomputed)", async () => {
+  it("an order with a pending receipt keeps its SUBMITTED status through an edit (the verified money is untouched)", async () => {
     const seed = await placeOrder({ quantity: 2 });
     await OrderModel.updateOne({ _id: seed.orderId }, { $set: { "payment.status": "SUBMITTED" } });
     await editQuantity(seed, 3);
     const after = (await reload(seed.orderId))!;
     expect(after.payment.status).toBe("SUBMITTED");
-    expect(asNumber(after.payment.depositRequired)).toBe(150);
+    expect(after.payment).not.toHaveProperty("depositRequired");
   });
 
-  it("an edit that touches only the notes keeps the deposit snapshot as it was", async () => {
+  it("an edit that touches only the notes leaves the payment block as it was", async () => {
     const seed = await placeOrder({ quantity: 2 });
     const editable = await getEditableOrder(seed.orderId);
     const quote = await previewOrderEdit(seed.orderId, { revision: editable.revision, notes: "Please call first" } as never, editedAt);
     await saveOrderEdit(seed.orderId, { revision: editable.revision, notes: "Please call first", quoteDigest: quote.digest } as never, staffId, editedAt);
     const after = (await reload(seed.orderId))!;
-    expect(asNumber(after.payment.depositRequired)).toBe(100);
-    expect(quote.deposit?.before.depositRequired).toBe(quote.deposit?.after.depositRequired);
+    expect(after.payment).not.toHaveProperty("depositRequired");
+    expect(quote.payment?.before).toEqual(quote.payment?.after);
   });
 
   it("refuses an edit that would take the total below what has already been refunded — nothing is written", async () => {
@@ -308,10 +312,29 @@ describe("editing a deposit-policy order", () => {
     expect(await stockOf(seed)).toBe(8);
   });
 
-  it("the editor is told the order's deposit picture and whether stock will move", async () => {
+  it("a line added by the edit snapshots its product image; lines that already existed keep their own snapshot", async () => {
+    const seed = await placeOrder({ quantity: 1 });
+    const image = (secureUrl: string) => ({ provider: AssetProviderType.CLOUDINARY, publicId: "p", secureUrl, format: "jpg", width: 10, height: 10, bytes: 1 });
+    await OrderLineModel.updateOne({ orderId: seed.orderId, lineNumber: 1 }, { $set: { imageUrl: "https://img.test/placed.jpg" } });
+    // The product's image changes after placement; the existing line must not follow it.
+    await ProductModel.updateOne({ _id: (seed.variant as unknown as { productId: mongoose.Types.ObjectId }).productId }, { $set: { images: [image("https://img.test/changed.jpg")] } });
+    const extraProduct = await ProductModel.create({ slug: `p-${new mongoose.Types.ObjectId()}`, categoryId: new mongoose.Types.ObjectId(), name: { en: "Extra", ar: "إضافي" }, lifecycle: "published", images: [image("https://img.test/extra.jpg")] });
+    const extra = await VariantModel.create({ productId: extraProduct._id, sku: "SKU-EXTRA", variantKey: "k-extra", stock: 5, price: new Decimal("40.00"), backorderPolicy: "DENY" });
+
+    const editable = await getEditableOrder(seed.orderId);
+    const draft = { revision: editable.revision, lines: [{ variantId: seed.variantId, quantity: 1 }, { variantId: String(extra._id), quantity: 1 }] } as never;
+    const quote = await previewOrderEdit(seed.orderId, draft, editedAt);
+    await saveOrderEdit(seed.orderId, { ...(draft as object), quoteDigest: quote.digest } as never, staffId, editedAt);
+
+    const lines = await OrderLineModel.find({ orderId: seed.orderId }).sort({ lineNumber: 1 }).lean();
+    expect(lines.map((line) => [line.sku, line.imageUrl])).toEqual([["SKU-1", "https://img.test/placed.jpg"], ["SKU-EXTRA", "https://img.test/extra.jpg"]]);
+  });
+
+  it("the editor is told the order's payment picture and whether stock will move", async () => {
     const seed = await placeOrder({ quantity: 2 });
     const editable = await getEditableOrder(seed.orderId);
-    expect(editable).toMatchObject({ orderStatus: "PLACED", stockAdjusts: true, deposit: { depositRequired: "100.00", amountReceived: "0.00", remainingBalance: "200.00" } });
+    expect(editable).toMatchObject({ orderStatus: "PLACED", stockAdjusts: true, payment: { amountReceived: "0.00", remainingBalance: "200.00" } });
+    expect(editable).not.toHaveProperty("deposit");
   });
 });
 
@@ -325,12 +348,12 @@ describe("LEGACY: an unstamped order is edited as before", () => {
     return seed;
   }
 
-  it("a COD order: stock moves, no deposit block appears, the payment block is untouched", async () => {
+  it("a COD order: stock moves, no payment block appears, the payment block is untouched", async () => {
     const seed = await legacyOrder();
     const { quote, saved } = await editQuantity(seed, 3);
 
-    expect(quote.deposit).toBeUndefined();
-    expect(saved.deposit).toBeUndefined();
+    expect(quote.payment).toBeUndefined();
+    expect(saved.payment).toBeUndefined();
     expect(saved.stockAdjusted).toBe(true);
     expect(await stockOf(seed)).toBe(7);
     const after = (await reload(seed.orderId))!;
@@ -338,7 +361,7 @@ describe("LEGACY: an unstamped order is edited as before", () => {
     expect(after.payment.policy).toBeUndefined();
     expect(after.payment.depositRequired).toBeUndefined();
     expect(after.payment.amountReceived).toBeUndefined();
-    expect((await getEditableOrder(seed.orderId)).deposit).toBeUndefined();
+    expect((await getEditableOrder(seed.orderId)).payment).toBeUndefined();
   });
 
   it("a legacy VERIFIED order keeps its payment status when its total changes — nothing is recomputed for it", async () => {

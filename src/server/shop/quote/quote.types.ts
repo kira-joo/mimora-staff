@@ -82,11 +82,6 @@ export interface QuoteView {
   giftWrap: QuoteGiftWrapView;
   tax: Money;
   total: Money;
-  /**
-   * What the customer pays now to have the order confirmed: at least half of `total`, rounded up to a multiple of
-   * EGP 5. `null` while shipping is pending, because `total` is not final yet.
-   */
-  depositRequired: Money | null;
   promotion?: QuotePromotionView;
   /** `null` until a fulfilment draft exists. */
   fulfilment: QuoteFulfilmentView | null;

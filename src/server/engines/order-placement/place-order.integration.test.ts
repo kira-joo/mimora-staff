@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { ConflictError, ServiceUnavailableError } from "@kira-joo/backend-toolkit-core";
 import { sanitizeLeanResult } from "@kira-joo/backend-toolkit-mongoose";
-import { toMoney } from "@kira-joo/toolkit-common";
+import { AssetProviderType, toMoney } from "@kira-joo/toolkit-common";
 import mongoose from "mongoose";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CategoryModel } from "../../catalog/category.schema";
@@ -547,44 +547,61 @@ describe("gift box & wrapping", () => {
   });
 });
 
-describe("payment policy — the engine stamps the deposit and refuses what the policy forbids", () => {
+describe("payment policy — the engine stamps the policy (no deposit) and refuses what the policy forbids", () => {
   const typeOf = async (orderId: mongoose.Types.ObjectId, path: string) =>
     (await mongoose.connection.collection("orders").aggregate([{ $match: { _id: orderId } }, { $project: { t: { $type: "$" + path } } }]).toArray())[0]?.t;
   const stored = (orderId: mongoose.Types.ObjectId) => mongoose.connection.collection("orders").findOne({ _id: orderId });
 
-  it("stamps policy, depositRequired and amountReceived 0 — the deposit is half of the FINAL total rounded up to a multiple of 5, stored as BSON Double", async () => {
-    const { cart } = await seed({ price: "100.00" }); // 2 × 100 + 20 shipping = 220 → 110
+  it("stamps policy and amountReceived 0 (BSON Double) and no depositRequired — for any total", async () => {
+    const { cart } = await seed({ price: "100.00" }); // 2 × 100 + 20 shipping = 220
     const result = await placeOrder(baseInput(cart._id));
     expect(result.total.toFixed(2)).toBe("220.00");
-    expect(result.depositRequired.toFixed(2)).toBe("110.00");
+    expect(result).not.toHaveProperty("depositRequired");
     const order = await stored(result.orderId);
-    expect(order?.payment).toMatchObject({ method: "INSTAPAY", status: "AWAITING_PAYMENT", policy: "DEPOSIT_50_V1", depositRequired: 110, amountReceived: 0 });
-    expect(await typeOf(result.orderId, "payment.depositRequired")).toBe("double");
+    expect(order?.payment).toMatchObject({ method: "INSTAPAY", status: "AWAITING_PAYMENT", policy: "DEPOSIT_50_V1", amountReceived: 0 });
+    expect(order?.payment).not.toHaveProperty("depositRequired");
     expect(await typeOf(result.orderId, "payment.amountReceived")).toBe("double");
   });
 
-  it("is computed from the stored total: shipping, gift wrap, tax when ADDED, and the discount all count", async () => {
+  it("the stored total still counts shipping, gift wrap, tax when ADDED, and the discount", async () => {
     const { cart, category } = await seed({ price: "100.00" });
     await CartModel.updateOne({ _id: cart._id }, { $set: { giftWrap: true, appliedPromotionCode: "TEN" } });
     await PromotionModel.create({ code: "TEN", name: { en: "10", ar: "١٠" }, description: { en: "x", ar: "x" }, type: "PERCENT", value: toMoney("10"), conditions: { categories: [category._id] } });
-    // subtotal 200 − 20 discount = 180; + 20 shipping + 50 gift wrap = 250; tax 14% added on 250 = 35 → 285 → 142.5 → 145.
+    // subtotal 200 − 20 discount = 180; + 20 shipping + 50 gift wrap = 250; tax 14% added on 250 = 35 → 285.
     const result = await placeOrder(baseInput(cart._id, { giftWrap: { giftWrapEnabled: true, giftWrapFee: toMoney("50") }, tax: { mode: "ADDED", rate: 14 } }));
     const order = await stored(result.orderId);
     expect(result.total.toFixed(2)).toBe("285.00");
-    expect(result.depositRequired.toFixed(2)).toBe("145.00"); // 142.50 → next multiple of 5
     expect(order?.total).toBe(285);
-    expect(order?.payment.depositRequired).toBe(145);
-    expect(Number(order?.payment.depositRequired) * 2).toBeGreaterThanOrEqual(Number(order?.total));
-    expect(Number(order?.payment.depositRequired) % 5).toBe(0);
+    expect(order?.payment).not.toHaveProperty("depositRequired");
   });
 
-  it("a free-shipping waiver lowers the total and so the deposit", async () => {
+  it("snapshots the product's primary image on each order line (images[0], else listing.primaryImage) and omits it when there is none", async () => {
+    const image = (secureUrl: string) => ({ provider: AssetProviderType.CLOUDINARY, publicId: "p", secureUrl, format: "jpg", width: 10, height: 10, bytes: 1 });
+    const withImage = await seed({ price: "100.00" });
+    await ProductModel.updateOne({ _id: withImage.product._id }, { $set: { images: [image("https://img.test/first.jpg"), image("https://img.test/second.jpg")] } });
+    const placed = await placeOrder(baseInput(withImage.cart._id));
+    const [line] = await mongoose.connection.collection("orderlines").find({ orderId: placed.orderId }).toArray();
+    expect(line?.imageUrl).toBe("https://img.test/first.jpg");
+    // Editing the product afterwards never changes the snapshot.
+    await ProductModel.updateOne({ _id: withImage.product._id }, { $set: { images: [image("https://img.test/new.jpg")] } });
+    expect((await mongoose.connection.collection("orderlines").findOne({ orderId: placed.orderId }))?.imageUrl).toBe("https://img.test/first.jpg");
+
+    const fallback = await seed({ price: "100.00" });
+    await ProductModel.updateOne({ _id: fallback.product._id }, { $set: { "listing.primaryImage": image("https://img.test/listing.jpg") } });
+    const placedFallback = await placeOrder(baseInput(fallback.cart._id));
+    expect((await mongoose.connection.collection("orderlines").findOne({ orderId: placedFallback.orderId }))?.imageUrl).toBe("https://img.test/listing.jpg");
+
+    const bare = await seed({ price: "100.00" });
+    const placedBare = await placeOrder(baseInput(bare.cart._id));
+    expect(await mongoose.connection.collection("orderlines").findOne({ orderId: placedBare.orderId })).not.toHaveProperty("imageUrl");
+  });
+
+  it("a free-shipping waiver lowers the total", async () => {
     const { cart } = await seed({ price: "100.00" });
     await PromotionModel.create({ code: "FREESHIP", name: { en: "f", ar: "ش" }, description: { en: "x", ar: "x" }, type: "FREE_SHIPPING", conditions: {} });
     await CartModel.updateOne({ _id: cart._id }, { $set: { appliedPromotionCode: "FREESHIP" } });
     const result = await placeOrder(baseInput(cart._id));
     expect(result.total.toFixed(2)).toBe("200.00"); // shipping waived
-    expect(result.depositRequired.toFixed(2)).toBe("100.00");
   });
 
   it.each([

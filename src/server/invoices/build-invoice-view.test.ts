@@ -75,6 +75,28 @@ describe("buildInvoiceView", () => {
     expect(legacy.giftWrapBreakdown).toBeUndefined();
   });
 
+  describe("line thumbnails", () => {
+    const withImages = (snapshots: Record<number, string>): InvoiceSource => {
+      const base = source();
+      return { ...base, lines: base.lines.map((line) => (snapshots[line.lineNumber] ? { ...line, imageUrl: snapshots[line.lineNumber] } : line)) };
+    };
+
+    it("uses the line's own snapshot", () => {
+      const view = buildInvoiceView(withImages({ 1: "https://img.test/snap.jpg" }))!;
+      expect(view.lines.find((line) => line.lineNumber === 1)!.imageUrl).toBe("https://img.test/snap.jpg");
+    });
+
+    it("falls back to the caller's map only for a line with no snapshot — and the snapshot wins when both exist", () => {
+      const view = buildInvoiceView({ ...withImages({ 1: "https://img.test/snap.jpg" }), lineImages: new Map([[1, "https://img.test/today.jpg"], [2, "https://img.test/fallback.jpg"]]) })!;
+      expect(view.lines.map((line) => line.imageUrl)).toEqual(["https://img.test/snap.jpg", "https://img.test/fallback.jpg"]);
+    });
+
+    it("omits the key entirely when neither exists", () => {
+      const view = buildInvoiceView(source())!;
+      for (const line of view.lines) expect(line).not.toHaveProperty("imageUrl");
+    });
+  });
+
   it("shows the payment method and status", () => {
     expect(buildInvoiceView(source({ payment: { method: "WALLET_TRANSFER", status: "VERIFIED" } }))!.payment).toEqual({ method: "WALLET_TRANSFER", status: "VERIFIED" });
   });

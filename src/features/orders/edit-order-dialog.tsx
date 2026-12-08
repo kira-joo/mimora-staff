@@ -13,7 +13,7 @@ import type { OrderDetail } from "src/api/orders.endpoints";
 import { CustomPermission } from "src/common/authorization/authorization-registry";
 import { useStoreFormat } from "src/common/format/store-format";
 import { usePermission } from "src/features/auth/use-permission";
-import { editDepositView, stockWillNotMove } from "./edit-order-deposit";
+import { editPaymentView, stockWillNotMove } from "./edit-order-deposit";
 import { orderEditLabels } from "./edit-order-labels";
 
 const INPUT = "min-h-11 w-full rounded border border-[var(--st-line-strong)] bg-[var(--st-surface)] px-3 py-2";
@@ -186,7 +186,7 @@ function QuoteSummary({ quote, t, money }: { quote: OrderEditQuote; t: Labels; m
   const variants = new Map([...quote.before.lines, ...quote.lines].map((line) => [line.variantId, line]));
   const before = new Map(quote.before.lines.map((line) => [line.variantId, line]));
   const after = new Map(quote.lines.map((line) => [line.variantId, line]));
-  const deposit = editDepositView(quote.deposit);
+  const payment = editPaymentView(quote.payment);
   return (
     <section aria-live="polite" className="space-y-3 rounded border border-[var(--st-line)] p-3">
       <h3 className="font-semibold">{t.changes}</h3>
@@ -205,25 +205,21 @@ function QuoteSummary({ quote, t, money }: { quote: OrderEditQuote; t: Labels; m
           <div key={key} className="contents"><dt>{t[key]}</dt><dd className="text-end"><bdi>{money(quote[key])}</bdi></dd></div>
         ))}
       </dl>
-      {deposit ? (
+      {payment ? (
         <div className="space-y-2 border-t border-[var(--st-line)] pt-3">
           <h4 className="font-semibold">{t.paymentHeading}</h4>
           <dl className="grid grid-cols-2 gap-2 text-sm">
-            <dt>{t.depositRequired}</dt>
-            <dd className="text-end">{deposit.depositChanged ? <>{t.old} <bdi>{money(deposit.depositBefore)}</bdi> · {t.next} <bdi>{money(deposit.depositAfter)}</bdi></> : <bdi>{money(deposit.depositAfter)}</bdi>}</dd>
             <dt>{t.amountReceived}</dt>
-            <dd className="text-end"><bdi>{money(deposit.amountReceived)}</bdi></dd>
-            <dt>{t.depositOutstanding}</dt>
-            <dd className="text-end"><bdi>{money(deposit.depositOutstanding)}</bdi></dd>
+            <dd className="text-end"><bdi>{money(payment.amountReceived)}</bdi></dd>
             <dt>{t.remainingBalance}</dt>
-            <dd className="text-end"><bdi>{money(deposit.remainingBalance)}</bdi></dd>
-            {deposit.hasOverpaid ? <><dt className="font-semibold">{t.overpaid}</dt><dd className="text-end font-semibold"><bdi>{money(deposit.overpaid)}</bdi></dd></> : null}
+            <dd className="text-end"><bdi>{money(payment.remainingBalance)}</bdi></dd>
+            {payment.hasOverpaid ? <><dt className="font-semibold">{t.overpaid}</dt><dd className="text-end font-semibold"><bdi>{money(payment.overpaid)}</bdi></dd></> : null}
             <dt>{t.paymentStatus}</dt>
-            <dd className="text-end">{t.paymentStatusNames[deposit.statusTo] ?? deposit.statusTo}</dd>
+            <dd className="text-end">{t.paymentStatusNames[payment.statusTo] ?? payment.statusTo}</dd>
           </dl>
           <p className="text-sm text-[var(--st-ink-muted)]">{t.amountReceivedKept}.</p>
-          {deposit.statusChanged ? <p className="text-sm font-medium">{t.statusWillBecome} {t.paymentStatusNames[deposit.statusTo] ?? deposit.statusTo}.</p> : null}
-          {deposit.hasOverpaid ? <p className="text-sm">{t.overpaidNote}</p> : null}
+          {payment.statusChanged ? <p className="text-sm font-medium">{t.statusWillBecome} {t.paymentStatusNames[payment.statusTo] ?? payment.statusTo}.</p> : null}
+          {payment.hasOverpaid ? <p className="text-sm">{t.overpaidNote}</p> : null}
         </div>
       ) : null}
     </section>

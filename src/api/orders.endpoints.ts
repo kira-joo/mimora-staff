@@ -71,25 +71,21 @@ export interface OrderTimelineEntry {
 }
 
 /**
- * The deposit-policy fields of a payment (`policy === "DEPOSIT_50_V1"`). Present only on an order placed under the
- * policy; a legacy order carries none of them, so a client branches on `payment.policy`. Money is a decimal string.
+ * The payment-policy fields of a payment (`policy === "DEPOSIT_50_V1"`, an identifier meaning "proof-required
+ * InstaPay / Vodafone Cash order" — no percentage is involved). Present only on an order placed under the policy; a
+ * legacy order carries none of them, so a client branches on `payment.policy`. Money is a decimal string.
  */
 export interface PolicyPaymentFields {
   policy: "DEPOSIT_50_V1";
-  /** At least half the total, rounded up to a multiple of EGP 5. Recomputed when the order is edited. */
-  depositRequired: string;
   /** The sum of the receipts staff verified. */
   amountReceived: string;
-  /** `max(depositRequired − amountReceived, 0)`. */
-  depositOutstanding: string;
   /** `max(total − amountReceived, 0)` — the customer is expected to transfer it before shipping; staff are never blocked on it. */
   remainingBalance: string;
   /** `max(amountReceived − total, 0)`. */
   overpaid: string;
-  depositMet: boolean;
 }
 
-/** One proof row inside `OrderDetail.payment.proofs` (deposit-policy orders), oldest first. No receipt link — see `OrderPaymentProof`. */
+/** One proof row inside `OrderDetail.payment.proofs` (payment-policy orders), oldest first. No receipt link — see `OrderPaymentProof`. */
 export interface OrderPaymentProofRow {
   proofId: string;
   status: "SUBMITTED" | "VERIFIED" | "REJECTED";
@@ -166,7 +162,7 @@ export interface OrderDetail {
     status: PaymentStatus;
     destinationSnapshot?: { accountName?: string; number?: string; handle?: string };
     refund?: { amount?: string; at?: string; reference?: string; reason?: string };
-    /** Deposit-policy orders only: every submission, oldest first, with ids and amounts (no receipt link). */
+    /** Payment-policy orders only: every submission, oldest first, with ids and amounts (no receipt link). */
     proofs?: OrderPaymentProofRow[];
   };
   timeline: OrderTimelineEntry[];
@@ -243,8 +239,8 @@ export interface BoardCard {
   placedAt: string;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
-  /** Present only on an order placed under the deposit policy: whether its deposit is verified (gates Confirm). */
-  depositPolicy?: { depositMet: boolean };
+  /** Present only on an order placed under the payment policy: whether some money is verified (gates Confirm). */
+  paymentPolicy?: { confirmable: boolean };
   mode: FulfilmentMode;
   zone?: string;
   customerName?: string;
@@ -281,7 +277,7 @@ export interface InvoiceDocument {
     address?: { recipientName: string; phone: string; addressLine1: string; addressLine2?: string; city: string; governorate: string; postalCode?: string };
     pickupLocation?: { name: string; address: string; phone: string };
   };
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; unitPrice: string; discount: string; lineTotal: string }>;
+  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; unitPrice: string; discount: string; lineTotal: string; imageUrl?: string }>;
   subtotal: string;
   discount: string;
   promotionCode?: string;
@@ -291,8 +287,8 @@ export interface InvoiceDocument {
   giftWrapBreakdown?: { quantity: number; unitFee: string };
   tax: { mode: "INCLUDED" | "ADDED"; rate: number; amount: string };
   total: string;
-  /** `policy`, `depositRequired`, `amountReceived` and `remainingBalance` only on a deposit-policy order. */
-  payment: { method: string; status: PaymentStatus } & Partial<Pick<PolicyPaymentFields, "policy" | "depositRequired" | "amountReceived" | "remainingBalance">>;
+  /** `policy`, `amountReceived` and `remainingBalance` only on a payment-policy order. */
+  payment: { method: string; status: PaymentStatus } & Partial<Pick<PolicyPaymentFields, "policy" | "amountReceived" | "remainingBalance">>;
   refunds: { total: string; entries: Array<{ kind: "PAYMENT" | "RETURN"; amount: string; at?: string; reference?: string; returnNumber?: string }> };
 }
 

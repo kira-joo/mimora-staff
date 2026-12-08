@@ -62,7 +62,7 @@ export async function expireUnpaidOrders(now: Date): Promise<ExpireUnpaidOrdersR
       where: {
         "payment.method": method.method,
         "payment.status": "AWAITING_PAYMENT",
-        // Never an order that has any verified money (a deposit-policy order): `$not $gt 0` also matches an absent field, so legacy orders are unaffected.
+        // Never an order that has any verified money (a payment-policy order): `$not $gt 0` also matches an absent field, so legacy orders are unaffected.
         "payment.amountReceived": NO_VERIFIED_MONEY,
         status: { $in: [...SWEEPABLE_STATUSES] },
         placedAt: { $lt: unpaidExpiryCutoff(now, minutes) },

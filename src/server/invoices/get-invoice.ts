@@ -1,8 +1,10 @@
+import type mongoose from "mongoose";
 import { NotFoundError } from "@kira-joo/backend-toolkit-core";
 import { withTransaction } from "@kira-joo/backend-toolkit-mongoose";
 import { orderSnapshotOptions, readOrderLines } from "../commerce/read-order-lines";
 import type { OrderSchema } from "../commerce/order.schema";
 import { customerRepository, orderRepository, returnRepository } from "../core/repositories";
+import { resolveLineProducts } from "../admin/orders/resolve-line-products";
 import { buildInvoiceView, type InvoiceView } from "./build-invoice-view";
 
 /**
@@ -31,14 +33,32 @@ async function buildSnapshotInvoice({ order, lines, returns }: Awaited<ReturnTyp
   const needsAccount = Boolean(order.customerId && !order.guestName && !order.fulfilment.addressSnapshot);
   const customer = needsAccount ? await customerRepository.findOne({ where: { _id: order.customerId }, skipThrowError: true }) : null;
 
+  const lineImages = await resolveMissingLineImages(lines);
+
   const view = buildInvoiceView({
     order,
     lines,
+    lineImages,
     returnRefunds: returns.flatMap((entry) => (entry.refundAmount ? [{ returnNumber: entry.returnNumber, amount: entry.refundAmount, at: entry.processedAt, reference: entry.refundReference }] : [])),
     accountContact: customer ? { name: customer.name, phone: customer.phone, email: customer.email } : undefined,
   });
   if (!view) throw new NotFoundError("This order has no invoice.");
   return view;
+}
+
+/**
+ * Thumbnails for the lines that carry no `imageUrl` snapshot (orders placed before it existed), read from the catalog as it
+ * is today — a display fallback only; the snapshot always wins in the builder. One batched `resolveLineProducts` for all
+ * such lines (one product query, plus one variant query only for lines that predate `productId`), and no query at all when
+ * every line has its own snapshot. A deleted product simply yields no entry, and that line prints a placeholder.
+ */
+async function resolveMissingLineImages(lines: ReadonlyArray<{ lineNumber: number; variantId: mongoose.Types.ObjectId; productId?: mongoose.Types.ObjectId; imageUrl?: string }>): Promise<Map<number, string>> {
+  const missing = lines.filter((line) => !line.imageUrl);
+  const images = new Map<number, string>();
+  if (missing.length === 0) return images;
+  const products = await resolveLineProducts(missing.map(({ lineNumber, variantId, productId }) => ({ lineNumber, variantId, productId })));
+  for (const [lineNumber, product] of products) if (product.imageUrl) images.set(lineNumber, product.imageUrl);
+  return images;
 }
 
 /** Console: an invoice by order id. 404 for an unknown order and for an order placed before invoices existed. */

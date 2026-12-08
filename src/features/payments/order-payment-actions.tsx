@@ -39,7 +39,7 @@ export function OrderPaymentActions({ order, onChanged }: { order: OrderDetail; 
   const [pending, setPending] = useState<string | null>(null);
   const keys = useActionKeys();
   const status = order.payment.status;
-  // A deposit-policy order is verified receipt by receipt (a specific proof and an amount); a legacy order as a whole.
+  // A payment-policy order is verified receipt by receipt (a specific proof and an amount); a legacy order as a whole.
   const deposit = depositFieldsOf(order.payment);
   const pendingProof = deposit ? pendingProofOf(order.payment.proofs) : undefined;
 

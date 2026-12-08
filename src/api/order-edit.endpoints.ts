@@ -8,8 +8,8 @@ export type { EditableOrder, OrderEditQuote, OrderEditDraftDto };
 export interface EditCatalogProduct { _id: string; name: { ar: string; en: string } }
 export interface EditCatalogVariant { id: string; sku: string; price: string; stock: number; options: Array<{ ar: string; en: string }> }
 
-/** What saving an edit answers. `deposit` only for an order placed under the deposit policy. */
-export interface SavedOrderEdit { orderId: string; total: string; stockAdjusted: boolean; deposit?: OrderEditQuote["deposit"] }
+/** What saving an edit answers. `payment` only for an order placed under the payment policy. */
+export interface SavedOrderEdit { orderId: string; total: string; stockAdjusted: boolean; payment?: OrderEditQuote["payment"] }
 
 const url = "/admin/orders/:id/edit";
 export const getEditableOrderEndpoint: Endpoint<{ params: { id: string }; returnType: EditableOrder }> = { url, methodType: MethodType.GET };

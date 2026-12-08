@@ -19,8 +19,6 @@ export interface PlaceOrderView {
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   promisedWindow?: { from: Date; to: Date };
-  /** The deposit due now (at least half the total, rounded up to a multiple of EGP 5). Present for every order placed under the payment policy. */
-  depositRequired?: Money;
   /** Guest orders only — the capability to view, cancel and pay this order (`x-order-access-token`). Never present for a customer order. */
   accessToken?: string;
 }
@@ -136,16 +134,14 @@ export interface OrderPaymentView {
   /** How to pay, as frozen at placement, in both locales. */
   instructions?: LocalizedString;
   /**
-   * Deposit-policy fields — present only on an order placed under the policy (`policy === "DEPOSIT_50_V1"`); a legacy
-   * order carries none of them, and a client branches on `policy`.
+   * Payment-policy fields — present only on an order placed under the policy (`policy === "DEPOSIT_50_V1"`, an
+   * identifier for "proof-required InstaPay / Vodafone Cash order"); a legacy order carries none of them, and a
+   * client branches on `policy`.
    */
   policy?: "DEPOSIT_50_V1";
-  depositRequired?: string;
   amountReceived?: string;
-  depositOutstanding?: string;
   remainingBalance?: string;
   overpaid?: string;
-  depositMet?: boolean;
   /** Every proof the customer submitted, oldest first. `amountVerified` is what staff counted; `amountClaimed` is only what the customer said. */
   proofs?: OrderPaymentProofView[];
 }

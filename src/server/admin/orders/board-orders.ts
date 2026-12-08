@@ -1,9 +1,9 @@
-import { SortOrder } from "@kira-joo/toolkit-common";
+import { SortOrder, ZERO, toMoney } from "@kira-joo/toolkit-common";
 import type { Money } from "@kira-joo/toolkit-common";
 import { orderRepository } from "../../core/repositories";
 import { OrderLineModel } from "../../commerce/order.schema";
 import type { OrderStatus } from "../../engines/order-state/order-state.types";
-import { policyPaymentFields } from "../../engines/payment-policy/payment-policy";
+import { isPolicyOrder, policyConfirmable } from "../../engines/payment-policy/payment-policy";
 import type { BoardOrdersQueryDto } from "../dto/board-orders-query.dto";
 import { orderSearchClause } from "./list-orders";
 import { resolveOrderCustomerNames } from "./order-customer-name";
@@ -24,8 +24,8 @@ export interface BoardCard {
   placedAt: Date;
   status: OrderStatus;
   paymentStatus: string;
-  /** Present only on an order placed under the deposit policy: whether its deposit is verified — what the card's Confirm step is gated on. */
-  depositPolicy?: { depositMet: boolean };
+  /** Present only on an order placed under the payment policy: whether some money is verified — what the card's Confirm step is gated on. */
+  paymentPolicy?: { confirmable: boolean };
   mode: "DELIVERY" | "PICKUP";
   zone?: string;
   customerName?: string;
@@ -79,7 +79,7 @@ export async function getOrdersBoard(query: BoardOrdersQueryDto): Promise<{ colu
           placedAt: order.placedAt,
           status: order.status,
           paymentStatus: order.payment.status,
-          ...(order.payment.policy ? { depositPolicy: { depositMet: policyPaymentFields(order.payment, order.total)!.depositMet } } : {}),
+          ...(isPolicyOrder(order) ? { paymentPolicy: { confirmable: policyConfirmable({ amountReceived: toMoney(order.payment.amountReceived ?? ZERO), total: order.total }) } } : {}),
           mode: order.fulfilment.mode,
           zone: order.fulfilment.zone,
           customerName: names.get(order._id.toString()),

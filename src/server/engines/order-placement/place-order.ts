@@ -19,7 +19,7 @@ import { resolveGiftWrap } from "../gift-wrap/resolve-gift-wrap";
 import type { AppliedDiscount } from "../pricing/pricing.types";
 import { initialPaymentStatus } from "../order-state/order-state-machine";
 import { isCheckoutMethod } from "../payment-policy/checkout-method";
-import { PAYMENT_POLICY_VERSION, requiredDeposit } from "../payment-policy/payment-policy";
+import { PAYMENT_POLICY_VERSION } from "../payment-policy/payment-policy";
 import { resolveOrderPromotion } from "../../shop/order/resolve-order-promotion";
 import { resolvePurchasability } from "../purchasability/resolve-purchasability";
 import { meetsOrderMinimum, resolveShipping } from "../shipping/resolve-shipping";
@@ -279,8 +279,6 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
     };
 
     const paymentStatus = initialPaymentStatus(input.requiresPaymentProof, input.requiresProviderIntegration);
-    // The deposit is snapshotted from the FINAL stored total (merchandise after discount, shipping after any waiver, gift wrap, tax when added).
-    const depositRequired = requiredDeposit(pricing.total);
 
     const order = await orderRepository.save({
       orderNumber,
@@ -320,7 +318,6 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
         method: input.paymentMethod,
         status: paymentStatus,
         policy: PAYMENT_POLICY_VERSION,
-        depositRequired,
         amountReceived: ZERO,
         destinationSnapshot: input.paymentDestination,
         instructionsSnapshot: input.paymentInstructions,
@@ -378,6 +375,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
                 .join(" / ")
             : productName;
 
+        const imageUrl = (product.images?.[0] ?? product.listing?.primaryImage)?.secureUrl;
+
         return {
           orderId: order._id,
           lineNumber: index + 1,
@@ -390,6 +389,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
           unitPrice: variant.price,
           lineTotal: variant.price.mul(line.quantity),
           ...(variant.costPrice ? { unitCost: variant.costPrice } : {}),
+          // The product's primary image as shown now — the same resolution the staff order detail used live.
+          ...(imageUrl ? { imageUrl } : {}),
           // The applied-promotion snapshot (OrderLineSchema.promotionCode) — what a customer's
           // per-promotion use count is derived from (derive-promotion-context.ts).
           ...(appliedPromotion?.code ? { promotionCode: appliedPromotion.code.toUpperCase() } : {}),
@@ -416,7 +417,6 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
       total: createdLean.total,
       status: createdLean.status,
       paymentStatus: createdLean.payment.status,
-      depositRequired: createdLean.payment.depositRequired ?? depositRequired,
       invoiceNumber,
     });
   }, { maxRetries: CONTENDED_MAX_RETRIES });

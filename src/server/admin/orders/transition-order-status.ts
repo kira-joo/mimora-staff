@@ -62,7 +62,7 @@ export async function transitionOrderStatus(input: TransitionOrderStatusInput) {
   const promise = to === "CONFIRMED" ? await confirmationPromise(order, now) : null;
 
   return withTransaction(async (tx) => {
-    // A deposit-policy order is judged by its verified money (`policy`); a legacy order by its payment status alone.
+    // A payment-policy order is judged by its verified money (`policy`); a legacy order by its payment status alone.
     // The write below carries `updatedAt` in its filter, and every verify / reject / proof / edit bumps it — so a
     // payment change that lands after this read makes the write match nothing rather than slip a stale decision through.
     assertTransition({ from: order.status, to, mode: order.fulfilment.mode, paymentStatus: order.payment.status, policy: transitionPolicyContext(order), reason });

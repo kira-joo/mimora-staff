@@ -5,7 +5,6 @@ import { OrderModel } from "../../commerce/order.schema";
 import { PaymentProofModel } from "../../commerce/payment-proof.schema";
 import { connectToDatabase } from "../../core/db/connect";
 import type { CustomerIdentity } from "../../core/auth/resolve-customer";
-import { requiredDeposit } from "../../engines/payment-policy/payment-policy";
 import { getOrderDetail } from "./get-order-detail";
 import { listOrders } from "./list-orders";
 
@@ -13,7 +12,7 @@ process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test
 process.env.MONGODB_DB ??= "store-platform-staff-test";
 
 /**
- * What the customer's order page is told about the deposit: the policy stamp, the amounts, what is outstanding, and
+ * What the customer's order page is told about the payment: the policy stamp, the amounts, what is outstanding, and
  * every receipt they submitted (oldest first) with what was claimed and what staff counted. A legacy order carries
  * none of those keys — the storefront branches on `payment.policy`.
  */
@@ -37,7 +36,7 @@ async function seedOrder(options: { stamped?: boolean; paymentStatus?: PaymentSt
       method: stamped ? "INSTAPAY" : "COD",
       status: options.paymentStatus ?? (stamped ? "AWAITING_PAYMENT" : "NOT_REQUIRED"),
       destinationSnapshot: { accountName: "Shop", number: "01000000000" },
-      ...(stamped ? { policy: "DEPOSIT_50_V1", depositRequired: requiredDeposit(toMoney(total)), amountReceived: toMoney(options.received ?? "0") } : {}),
+      ...(stamped ? { policy: "DEPOSIT_50_V1", amountReceived: toMoney(options.received ?? "0") } : {}),
     },
     timeline: [{ type: "ORDER_PLACED", at: new Date(), actorType: "CUSTOMER" }],
   });
@@ -60,7 +59,7 @@ beforeEach(async () => {
 });
 
 describe("the customer's order payment view", () => {
-  it("a stamped order shows the deposit, what is received and outstanding, and the proof history oldest first", async () => {
+  it("a stamped order shows what is received and what remains (no deposit), and the proof history oldest first", async () => {
     const order = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "50" });
     // Inserted newest first on purpose — the view must sort them.
     await proof(order._id, "2026-12-02T10:00:00Z", { status: "REJECTED", amountClaimed: toMoney("30"), rejectionReason: "Wrong account", reviewedAt: new Date("2026-12-02T11:00:00Z") });
@@ -71,9 +70,10 @@ describe("the customer's order payment view", () => {
 
     expect(view).toMatchObject({
       method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1",
-      depositRequired: "105.00", amountReceived: "50.00", depositOutstanding: "55.00", remainingBalance: "160.00", overpaid: "0.00", depositMet: false,
+      amountReceived: "50.00", remainingBalance: "160.00", overpaid: "0.00",
       destination: { accountName: "Shop", number: "01000000000" }, // still something to pay
     });
+    for (const gone of ["depositRequired", "depositOutstanding", "depositMet"]) expect(view).not.toHaveProperty(gone);
     expect(view.proofs?.map((entry) => [entry.status, entry.amountClaimed, entry.amountVerified])).toEqual([
       ["VERIFIED", "60.00", "50.00"],
       ["REJECTED", "30.00", undefined],
@@ -87,7 +87,7 @@ describe("the customer's order payment view", () => {
   it("a fully paid order shows no destination, and no outstanding amount", async () => {
     const order = await seedOrder({ paymentStatus: "VERIFIED", received: "210" });
     const view = (await detail(order.orderNumber)).payment;
-    expect(view).toMatchObject({ status: "VERIFIED", amountReceived: "210.00", depositOutstanding: "0.00", remainingBalance: "0.00", depositMet: true });
+    expect(view).toMatchObject({ status: "VERIFIED", amountReceived: "210.00", remainingBalance: "0.00" });
     expect(view.destination).toBeUndefined();
   });
 

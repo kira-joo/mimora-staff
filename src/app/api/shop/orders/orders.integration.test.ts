@@ -188,7 +188,7 @@ describe("POST /api/shop/orders - place order", () => {
     expect(body.paymentStatus).toBe("AWAITING_PAYMENT");
     expect(new Decimal(body.subtotal).toFixed(2)).toBe("200.00");
     expect(new Decimal(body.total).toFixed(2)).toBe("200.00");
-    expect(new Decimal(body.depositRequired).toFixed(2)).toBe("100.00");
+    expect(body).not.toHaveProperty("depositRequired");
   });
 
   it("returns 400 naming guestContact when a guest sends none (a guest is a legitimate actor now, not a 401)", async () => {
@@ -347,7 +347,7 @@ describe("POST /api/shop/orders - guest placement", () => {
       { params: Promise.resolve({}) }
     );
 
-  it("reprices a registered deposit-policy order, validates stock, and releases only removed quantities", async () => {
+  it("reprices a registered payment-policy order, validates stock, and releases only removed quantities", async () => {
     const { cart, variant } = await seedGuestCart({ tax: { mode: "ADDED", rate: 10 } });
     const customer = await createCustomer();
     const cookie = await customerCookieHeader(String(customer._id));
@@ -376,15 +376,16 @@ describe("POST /api/shop/orders - guest placement", () => {
     const quote = await (await post("POST", body)).json();
     expect(quote).toMatchObject({ subtotal: "255.00", discount: "25.50", shippingFee: "12.00", tax: "24.15", total: "265.65" });
     const payment = (await OrderModel.findById(original.orderId).lean())?.payment;
-    // 100.00 + 5 shipping before the edit → a 55.00 deposit; the quote above is 265.65 → 135.00.
-    expect(quote.deposit).toMatchObject({ before: { depositRequired: "55.00", amountReceived: "0.00" }, after: { depositRequired: "135.00", amountReceived: "0.00", remainingBalance: "265.65" } });
+    // Nothing is verified before or after the edit: the whole new total is the remaining balance, and there is no deposit figure.
+    expect(quote.payment).toMatchObject({ before: { amountReceived: "0.00" }, after: { amountReceived: "0.00", remainingBalance: "265.65" } });
+    expect(JSON.stringify(quote.payment)).not.toMatch(/deposit/i);
     const options = { ...body, quoteDigest: quote.digest };
     const results = await Promise.all([post("PUT", options), post("PUT", options)]);
     expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
-    // The edit recomputes the deposit from the new total and touches nothing else of the payment.
+    // The edit touches nothing of the payment (no deposit is written or recomputed).
     const afterEdit = (await OrderModel.findById(original.orderId).lean())?.payment;
-    expect({ ...afterEdit, depositRequired: undefined }).toEqual({ ...payment, depositRequired: undefined });
-    expect(Number(String(afterEdit?.depositRequired))).toBe(135);
+    expect(afterEdit).toEqual(payment);
+    expect(afterEdit).not.toHaveProperty("depositRequired");
     const second = { revision: (await init()).revision, lines: [{ variantId: String(variant._id), quantity: 1 }] };
     const reduced = await (await post("POST", second)).json();
     expect((await post("PUT", { ...second, quoteDigest: reduced.digest })).status).toBe(200);
@@ -425,7 +426,7 @@ describe("POST /api/shop/orders - guest placement", () => {
 
     expect(response.status).toBe(201);
     expect(body.accessToken).toBe(deriveOrderAccessToken(body.orderId));
-    expect(Object.keys(body).sort()).toEqual(["accessToken", "depositRequired", "discount", "orderId", "orderNumber", "paymentStatus", "promisedWindow", "status", "subtotal", "tax", "total"]);
+    expect(Object.keys(body).sort()).toEqual(["accessToken", "discount", "orderId", "orderNumber", "paymentStatus", "promisedWindow", "status", "subtotal", "tax", "total"]);
 
     const order = await OrderModel.findOne({ orderNumber: body.orderNumber }).lean();
     expect(order?.customerId).toBeUndefined();

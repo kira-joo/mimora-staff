@@ -28,13 +28,13 @@ function source(payment: InvoiceSource["order"]["payment"]): InvoiceSource {
 }
 
 describe("buildInvoiceView — the payment block", () => {
-  it("a deposit-policy invoice states the policy, the deposit, what was received and what remains", () => {
-    const view = buildInvoiceView(source({ method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1", depositRequired: toMoney("105"), amountReceived: toMoney("50") }))!;
-    expect(view.payment).toEqual({ method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1", depositRequired: "105.00", amountReceived: "50.00", remainingBalance: "160.00" });
+  it("a deposit-policy invoice states the policy, what was received and what remains", () => {
+    const view = buildInvoiceView(source({ method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1", amountReceived: toMoney("50") }))!;
+    expect(view.payment).toEqual({ method: "INSTAPAY", status: "PARTIALLY_PAID", policy: "DEPOSIT_50_V1", amountReceived: "50.00", remainingBalance: "160.00" });
   });
 
   it("an overpaid invoice never shows a negative balance", () => {
-    const view = buildInvoiceView(source({ method: "INSTAPAY", status: "VERIFIED", policy: "DEPOSIT_50_V1", depositRequired: toMoney("105"), amountReceived: toMoney("215") }))!;
+    const view = buildInvoiceView(source({ method: "INSTAPAY", status: "VERIFIED", policy: "DEPOSIT_50_V1", amountReceived: toMoney("215") }))!;
     expect(view.payment.remainingBalance).toBe("0.00");
   });
 

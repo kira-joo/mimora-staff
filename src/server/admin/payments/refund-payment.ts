@@ -18,7 +18,7 @@ export interface RefundPaymentInput {
   now: Date;
 }
 
-/** Refunds a payment — VERIFIED or NOT_REQUIRED → REFUNDED (a deposit-policy order also from PARTIALLY_PAID), as the order-state-machine's own maps allow. `amount` is required and must fit the order's refundable remainder (for a deposit-policy order: what staff verified, less what was already refunded); `reference` is mandatory (D-12). */
+/** Refunds a payment — VERIFIED or NOT_REQUIRED → REFUNDED (a payment-policy order also from PARTIALLY_PAID), as the order-state-machine's own maps allow. `amount` is required and must fit the order's refundable remainder (for a payment-policy order: what staff verified, less what was already refunded); `reference` is mandatory (D-12). */
 export async function refundPayment(input: RefundPaymentInput) {
   const { orderId, reason, staffId, now } = input;
   assertRefundReference(input.reference);
@@ -28,7 +28,7 @@ export async function refundPayment(input: RefundPaymentInput) {
   const { amount } = input;
 
   return withTransaction(async (tx) => {
-    // A deposit-policy order may also be refunded while PARTIALLY_PAID; a legacy order keeps its own edges.
+    // A payment-policy order may also be refunded while PARTIALLY_PAID; a legacy order keeps its own edges.
     assertPaymentTransition(order.payment.status, "REFUNDED", undefined, isPolicyOrder(order));
     await reserveOrderRefund(order._id, amount);
 

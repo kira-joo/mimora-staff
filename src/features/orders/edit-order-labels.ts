@@ -9,9 +9,9 @@ const en = {
   giftWrapFee: "Gift wrap", tax: "Tax", total: "New order total", totalChange: "Change in order total",
   noStock: "No available stock",
   changedAddress: "Delivery address updated", changedNotes: "Order notes updated",
-  // Deposit-policy orders only.
-  paymentHeading: "Payment after this change", depositRequired: "Deposit required", amountReceived: "Amount received",
-  amountReceivedKept: "Verified money is never changed by an edit", depositOutstanding: "Deposit outstanding", remainingBalance: "Remaining balance",
+  // Payment-policy orders only.
+  paymentHeading: "Payment after this change", amountReceived: "Amount received",
+  amountReceivedKept: "Verified money is never changed by an edit", remainingBalance: "Remaining balance",
   overpaid: "Overpaid", overpaidNote: "The customer has paid more than the new total. Any refund is recorded separately — nothing is returned automatically.",
   paymentStatus: "Payment status", statusWillBecome: "Payment status will become",
   stockNotAdjusted: "This order has already left the warehouse or been cancelled. Saving changes its items and totals only: stock is not adjusted, and its status, tracking and dates stay as they are.",
@@ -35,8 +35,8 @@ export const orderEditLabels = {
     giftWrapFee: "تغليف الهدايا", tax: "الضريبة", total: "إجمالي الطلب الجديد", totalChange: "التغيير في إجمالي الطلب",
     noStock: "غير متوفر في المخزون",
     changedAddress: "تم تحديث عنوان التوصيل", changedNotes: "تم تحديث ملاحظات الطلب",
-    paymentHeading: "الدفع بعد هذا التعديل", depositRequired: "العربون المطلوب", amountReceived: "المبلغ المستلم",
-    amountReceivedKept: "التعديل لا يغيّر المبالغ التي تم التحقق منها", depositOutstanding: "العربون المتبقي", remainingBalance: "المبلغ المتبقي",
+    paymentHeading: "الدفع بعد هذا التعديل", amountReceived: "المبلغ المستلم",
+    amountReceivedKept: "التعديل لا يغيّر المبالغ التي تم التحقق منها", remainingBalance: "المبلغ المتبقي",
     overpaid: "مبلغ زائد", overpaidNote: "دفع العميل أكثر من الإجمالي الجديد. يُسجَّل أي استرداد بشكل منفصل — لا يُرَدّ أي مبلغ تلقائيًا.",
     paymentStatus: "حالة الدفع", statusWillBecome: "ستصبح حالة الدفع",
     stockNotAdjusted: "خرج هذا الطلب من المخزن بالفعل أو تم إلغاؤه. الحفظ يغيّر المنتجات والإجماليات فقط: لا يتم تعديل المخزون، وتبقى الحالة والتتبع والمواعيد كما هي.",

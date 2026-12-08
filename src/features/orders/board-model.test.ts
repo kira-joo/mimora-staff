@@ -32,14 +32,14 @@ describe("advanceStepsFor", () => {
     expect(advanceStepsFor(card({ status: "PROCESSING", paymentStatus: "VERIFIED" }))).toEqual([{ to: "SHIPPED", blocked: false }]);
   });
 
-  it("a deposit-policy card gates Confirm on its deposit and never gates a hand-over on the balance", () => {
-    expect(advanceStepsFor({ ...card({ status: "PLACED", paymentStatus: "PARTIALLY_PAID" }), depositPolicy: { depositMet: false } })).toEqual([{ to: "CONFIRMED", blocked: true }]);
-    expect(advanceStepsFor({ ...card({ status: "PLACED", paymentStatus: "PARTIALLY_PAID" }), depositPolicy: { depositMet: true } })).toEqual([{ to: "CONFIRMED", blocked: false }]);
-    expect(advanceStepsFor({ ...card({ status: "PROCESSING", paymentStatus: "PARTIALLY_PAID" }), depositPolicy: { depositMet: true } })).toEqual([{ to: "SHIPPED", blocked: false }]);
-    expect(advanceStepsFor({ ...card({ status: "PROCESSING", paymentStatus: "REFUNDED" }), depositPolicy: { depositMet: true } })).toEqual([{ to: "SHIPPED", blocked: true }]);
+  it("a payment-policy card gates Confirm on some verified money, never on an amount, and never gates a hand-over on the balance", () => {
+    expect(advanceStepsFor({ ...card({ status: "PLACED", paymentStatus: "AWAITING_PAYMENT" }), paymentPolicy: { confirmable: false } })).toEqual([{ to: "CONFIRMED", blocked: true }]);
+    expect(advanceStepsFor({ ...card({ status: "PLACED", paymentStatus: "PARTIALLY_PAID" }), paymentPolicy: { confirmable: true } })).toEqual([{ to: "CONFIRMED", blocked: false }]);
+    expect(advanceStepsFor({ ...card({ status: "PROCESSING", paymentStatus: "PARTIALLY_PAID" }), paymentPolicy: { confirmable: true } })).toEqual([{ to: "SHIPPED", blocked: false }]);
+    expect(advanceStepsFor({ ...card({ status: "PROCESSING", paymentStatus: "REFUNDED" }), paymentPolicy: { confirmable: true } })).toEqual([{ to: "SHIPPED", blocked: true }]);
   });
 
-  it("a legacy card (no depositPolicy) is gated exactly as before — PARTIALLY_PAID never settles it", () => {
+  it("a legacy card (no paymentPolicy) is gated exactly as before — PARTIALLY_PAID never settles it", () => {
     expect(advanceStepsFor(card({ status: "PROCESSING", paymentStatus: "PARTIALLY_PAID" }))).toEqual([{ to: "SHIPPED", blocked: true }]);
     expect(advanceStepsFor(card({ status: "PLACED", paymentStatus: "AWAITING_PAYMENT" }))).toEqual([{ to: "CONFIRMED", blocked: false }]);
   });

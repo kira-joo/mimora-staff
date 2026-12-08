@@ -6,7 +6,7 @@ export class RejectPaymentDto {
   @MaxLength(500)
   reason!: string;
 
-  /** Deposit-policy orders: the receipt to reject. Defaults to the single pending receipt; ignored for a legacy order. */
+  /** Payment-policy orders: the receipt to reject. Defaults to the single pending receipt; ignored for a legacy order. */
   @IsOptional()
   @IsMongoId()
   proofId?: string;

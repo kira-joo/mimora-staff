@@ -53,7 +53,7 @@ export class PaymentProofSchema {
   @MongoField({ type: String, enum: ["SUBMITTED", "VERIFIED", "REJECTED"], default: "SUBMITTED" })
   status!: "SUBMITTED" | "VERIFIED" | "REJECTED";
 
-  /** What the customer said they transferred. Required for an order placed under the deposit policy; absent on legacy proofs. A claim only — never counts as money. */
+  /** What the customer said they transferred. Required for an order placed under the payment policy; absent on legacy proofs. A claim only — never counts as money. */
   @MongoField(moneyDoubleField())
   amountClaimed?: Money;
 

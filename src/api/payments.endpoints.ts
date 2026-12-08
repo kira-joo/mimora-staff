@@ -36,7 +36,7 @@ export const paymentQueueEndpoint: Endpoint<{ query: PaymentQueueQuery; returnTy
 
 export const verifyPaymentEndpoint: Endpoint<{
   params: { id: string };
-  /** Deposit-policy orders: both required (`amount` is a decimal string, > 0 and at most the order total). A legacy order is verified with no body. */
+  /** Payment-policy orders: both required (`amount` is a decimal string, > 0 and at most the order total). A legacy order is verified with no body. */
   body: { proofId?: string; amount?: string };
   returnType: unknown;
 }> = {
@@ -46,7 +46,7 @@ export const verifyPaymentEndpoint: Endpoint<{
 
 export const rejectPaymentEndpoint: Endpoint<{
   params: { id: string };
-  /** `proofId` defaults to the single pending receipt (deposit-policy orders). */
+  /** `proofId` defaults to the single pending receipt (payment-policy orders). */
   body: { reason: string; proofId?: string };
   returnType: unknown;
 }> = {

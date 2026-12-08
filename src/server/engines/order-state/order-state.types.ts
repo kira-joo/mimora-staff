@@ -28,7 +28,7 @@ export type OrderStatus =
  * webhook received, pending reconciliation." No new state is needed when a
  * real provider integration is added.
  *
- * `PARTIALLY_PAID` exists only on orders placed under the deposit policy
+ * `PARTIALLY_PAID` exists only on orders placed under the payment policy
  * (`engines/payment-policy`): staff have verified some money, but less than the order total. A legacy
  * (unstamped) order never enters it.
  */

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { Decimal } from "decimal.js";
 import mongoose from "mongoose";
+import { AssetProviderType } from "@kira-joo/toolkit-common";
 import { placeOrderService } from "./place-order";
 import { updatePage } from "../../admin/pages/update-page";
 import { CartModel } from "../../commerce/cart.schema";
@@ -50,8 +51,9 @@ async function createPaymentSettings() {
   });
 }
 
-async function createProductAndVariant(sku: string, price: string, stock = 10) {
+async function createProductAndVariant(sku: string, price: string, stock = 10, images?: Array<{ secureUrl: string }>) {
   const product = await ProductModel.create({
+    ...(images ? { images: images.map(({ secureUrl }) => ({ provider: AssetProviderType.CLOUDINARY, publicId: "p", secureUrl, format: "jpg", width: 10, height: 10, bytes: 1 })) } : {}),
     slug: `product-${sku.toLowerCase()}`,
     categoryId: new mongoose.Types.ObjectId(),
     name: { en: "Test Product", ar: "منتج تجريبي" },
@@ -144,8 +146,8 @@ describe("placeOrderService", () => {
     expect(result.orderNumber).toMatch(/^ORD-\d{6}$/);
     expect(result.status).toBe("PLACED");
     expect(result.paymentStatus).toBe("AWAITING_PAYMENT");
-    // 100.00 pickup total → 50.00 deposit, snapshotted on the order and returned to the customer.
-    expect(result.depositRequired?.toFixed(2)).toBe("50.00");
+    // No deposit is computed, stamped or returned for a new order.
+    expect(result).not.toHaveProperty("depositRequired");
     expect(result.subtotal.toFixed(2)).toBe("100.00");
     expect(result.total.toFixed(2)).toBe("100.00");
 
@@ -154,7 +156,7 @@ describe("placeOrderService", () => {
     expect(order!.customerId?.toString()).toBe(customer._id);
     expect(order!.payment.method).toBe("INSTAPAY");
     expect(order!.payment.policy).toBe("DEPOSIT_50_V1");
-    expect(Number(String(order!.payment.depositRequired))).toBe(50);
+    expect(order!.payment.depositRequired).toBeUndefined();
     expect(Number(String(order!.payment.amountReceived))).toBe(0);
 
     const lines = await OrderLineModel.find({ orderId: order!._id });
@@ -168,6 +170,28 @@ describe("placeOrderService", () => {
     // Verify cart cleared
     const cartLines = await CartLineModel.find({ cartId: cart._id });
     expect(cartLines).toHaveLength(0);
+  });
+
+  it("snapshots each line's product image at placement, so a later product edit never changes the order", async () => {
+    const customer = customerIdentity();
+    const { product, variant } = await createProductAndVariant("TEST-IMG", "50.00", 10, [{ secureUrl: "https://img.test/placed.jpg" }]);
+    const { variant: bare } = await createProductAndVariant("TEST-NOIMG", "20.00");
+    const location = await createPickupLocation();
+    await createFulfilmentSettings();
+    await createPaymentSettings();
+    const cart = await CartModel.create({ customerId: customer._id, fulfilmentDraft: { mode: "PICKUP", pickupLocationId: location._id } });
+    await CartLineModel.create({ cartId: cart._id, variantId: variant._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, variant._id, undefined) });
+    await CartLineModel.create({ cartId: cart._id, variantId: bare._id, quantity: 1, lineIdentityKey: buildCartLineIdentityKey(cart._id, bare._id, undefined) });
+
+    const result = await placeOrderService({ customer, paymentMethod: "INSTAPAY", termsVersionAccepted: 1, idempotencyKey: "test-key-img", locale: "en", now: new Date() });
+
+    await ProductModel.updateOne({ _id: product._id }, { $set: { images: [] } });
+    const order = await OrderModel.findOne({ orderNumber: result.orderNumber });
+    const lines = await OrderLineModel.find({ orderId: order!._id }).lean();
+    const byVariant = new Map(lines.map((line) => [String(line.variantId), line]));
+    expect(byVariant.get(String(variant._id))?.imageUrl).toBe("https://img.test/placed.jpg");
+    // A product with no image gets no snapshot at all (the field is absent, not an empty string).
+    expect(byVariant.get(String(bare._id))).not.toHaveProperty("imageUrl");
   });
 
   it("snapshots the pickup location's name/address resolved to the placement locale", async () => {
@@ -328,7 +352,7 @@ describe("placeOrderService", () => {
     ).rejects.toThrow(NotFoundError);
   });
 
-  describe("payment policy — only INSTAPAY and VODAFONE_CASH, proof required, a deposit stamped on the order", () => {
+  describe("payment policy — only INSTAPAY and VODAFONE_CASH, proof required, no deposit computed", () => {
     async function readyCart(sku: string, price = "103.00") {
       const customer = customerIdentity();
       const { variant } = await createProductAndVariant(sku, price);
@@ -347,7 +371,7 @@ describe("placeOrderService", () => {
       expect(await CartLineModel.countDocuments({ cartId })).toBe(1);
     }
 
-    it("accepts INSTAPAY and VODAFONE_CASH, each stamped with the policy and a deposit of at least half the total rounded up to a multiple of 5", async () => {
+    it("accepts INSTAPAY and VODAFONE_CASH, each stamped with the policy and no deposit", async () => {
       await createPaymentSettings();
       for (const method of ["INSTAPAY", "VODAFONE_CASH"]) {
         await OrderModel.deleteMany({});
@@ -356,11 +380,11 @@ describe("placeOrderService", () => {
         const { customer } = await readyCart(`SKU-${method}`, "103.00");
         const placed = await place(customer, method, `k-${method}`);
         expect(placed.paymentStatus).toBe("AWAITING_PAYMENT");
-        expect(placed.depositRequired?.toFixed(2)).toBe("55.00"); // 51.50 → 55
+        expect(placed).not.toHaveProperty("depositRequired");
         const order = await OrderModel.findOne({ orderNumber: placed.orderNumber }).lean();
         expect(order?.payment.method).toBe(method);
         expect(order?.payment.policy).toBe("DEPOSIT_50_V1");
-        expect(Number(String(order?.payment.depositRequired))).toBe(55);
+        expect(order?.payment).not.toHaveProperty("depositRequired");
         expect(Number(String(order?.payment.amountReceived))).toBe(0);
       }
     });

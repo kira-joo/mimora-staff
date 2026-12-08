@@ -13,7 +13,7 @@ export interface RejectPaymentInput {
   reason: string;
   staffId: string;
   now: Date;
-  /** Deposit-policy orders: the receipt being rejected. Defaults to the single pending receipt. Ignored for a legacy order. */
+  /** Payment-policy orders: the receipt being rejected. Defaults to the single pending receipt. Ignored for a legacy order. */
   proofId?: string;
 }
 
@@ -25,7 +25,7 @@ export interface RejectPaymentInput {
  * `PaymentProof` row is marked REJECTED with the reason, kept as its own row rather than overwritten — the next
  * submission creates a new row.
  *
- * **Deposit-policy order** — the named (or the single pending) receipt is claimed with a filter on its pending status
+ * **Payment-policy order** — the named (or the single pending) receipt is claimed with a filter on its pending status
  * and marked REJECTED with the reason. Money staff already verified is kept: the payment status is recomputed from it
  * (`policyPaymentStatus`), so an order with received money falls back to PARTIALLY_PAID (or stays VERIFIED), not to
  * REJECTED, and its `amountReceived` is untouched.

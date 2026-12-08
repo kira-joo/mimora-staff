@@ -334,8 +334,10 @@ export class OrderSchema {
           default: "NOT_REQUIRED",
         },
         /*
-         * The deposit policy (`engines/payment-policy`). All three are optional and written ONLY by placement, never
-         * defaulted: an order without `policy` is a legacy order and is judged by the old rules alone.
+         * The payment policy (`engines/payment-policy`). `policy` and `amountReceived` are optional and written ONLY by
+         * placement, never defaulted: an order without `policy` is a legacy order and is judged by the old rules alone.
+         * `depositRequired` is LEGACY: orders placed under the first (50% deposit) version carry it; it is no longer
+         * written or read for any logic, and no migration removes it.
          * `amountReceived` is always the Decimal sum of this order's VERIFIED proofs' `amountVerified`, rewritten in
          * the transaction that changes a proof — never `$inc` on a double.
          */
@@ -386,9 +388,9 @@ export class OrderSchema {
   payment!: {
     method: string;
     status: "NOT_REQUIRED" | "AWAITING_PAYMENT" | "SUBMITTED" | "PARTIALLY_PAID" | "VERIFIED" | "REJECTED" | "REFUNDED";
-    /** `DEPOSIT_50_V1` on an order placed under the deposit policy; absent on a legacy order. */
+    /** `DEPOSIT_50_V1` (an identifier, not a rule) on a proof-required InstaPay / Vodafone Cash order; absent on a legacy order. */
     policy?: string;
-    /** Snapshot at placement (at least half the total, rounded up to a multiple of 5); recomputed from the new total when staff edit the order. Stamped orders only. */
+    /** LEGACY: the 50% deposit snapshot of the first policy version. No longer written or read for logic; kept so old documents stay valid. */
     depositRequired?: Money;
     /** The sum of this order's staff-VERIFIED proofs. Stamped orders only; starts at 0. */
     amountReceived?: Money;
@@ -631,6 +633,14 @@ export class OrderLineSchema {
    */
   @MongoField({ type: String, required: false })
   promotionCode?: string;
+
+  /**
+   * The product's primary image URL as it was at placement (`images[0] ?? listing.primaryImage`, `secureUrl`) —
+   * snapshotted so a historical order still shows what was bought after the product is edited or deleted.
+   * Optional: orders placed before the snapshot carry none and fall back to the live product.
+   */
+  @MongoField({ type: String, required: false })
+  imageUrl?: string;
 
   @MongoField(moneyDoubleField({ defaultZero: true }))
   lineDiscount!: Money;

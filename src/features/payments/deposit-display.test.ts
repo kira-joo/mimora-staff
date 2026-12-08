@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  confirmGateNote, depositFieldsOf, depositRows, pendingProofOf, proofAmountsLine, refundCapNote, rejectBody,
+  confirmGateNote, confirmableOf, depositFieldsOf, depositRows, pendingProofOf, proofAmountsLine, refundCapNote, rejectBody,
   remainingBalanceNote, verifyAmountDefault, verifyAmountError, verifyBody,
 } from "./deposit-display";
 
 const money = (value: string) => `EGP ${value}`;
 
 const stamped = (overrides: Partial<NonNullable<ReturnType<typeof depositFieldsOf>>> = {}) => ({
-  policy: "DEPOSIT_50_V1" as const, depositRequired: "105.00", amountReceived: "0.00", depositOutstanding: "105.00",
-  remainingBalance: "210.00", overpaid: "0.00", depositMet: false, ...overrides,
+  policy: "DEPOSIT_50_V1" as const, amountReceived: "0.00", remainingBalance: "1470.00", overpaid: "0.00", ...overrides,
 });
 
 describe("depositFieldsOf", () => {
@@ -16,47 +15,54 @@ describe("depositFieldsOf", () => {
     expect(depositFieldsOf({})).toBeUndefined();
     expect(depositFieldsOf(undefined)).toBeUndefined();
     // Legacy methods carry none of the fields, even if a stray one were present.
-    expect(depositFieldsOf({ depositRequired: "105.00" })).toBeUndefined();
+    expect(depositFieldsOf({ amountReceived: "105.00" })).toBeUndefined();
   });
 
-  it("reads a stamped payment, defaulting any missing figure to zero", () => {
+  it("reads a stamped payment, defaulting any missing figure to zero, and carries no deposit field", () => {
     expect(depositFieldsOf(stamped())).toEqual(stamped());
-    expect(depositFieldsOf({ policy: "DEPOSIT_50_V1" })).toMatchObject({ depositRequired: "0.00", amountReceived: "0.00", depositMet: false });
+    expect(depositFieldsOf({ policy: "DEPOSIT_50_V1" })).toMatchObject({ amountReceived: "0.00", remainingBalance: "0.00", overpaid: "0.00" });
+    expect(depositFieldsOf({ policy: "DEPOSIT_50_V1", depositRequired: "735.00" } as never)).not.toHaveProperty("depositRequired");
   });
 });
 
 describe("depositRows", () => {
-  it("lists total, deposit required, received, outstanding and remaining balance in reading order", () => {
-    const rows = depositRows(stamped(), "210.00");
-    expect(rows.map((r) => r.key)).toEqual(["total", "depositRequired", "amountReceived", "depositOutstanding", "remainingBalance"]);
-    expect(rows.map((r) => r.label)).toEqual(["Order total", "Deposit required", "Amount received", "Deposit outstanding", "Remaining balance"]);
-  });
-
-  it("emphasises the outstanding deposit only while the deposit is unmet", () => {
-    expect(depositRows(stamped(), "210.00").find((r) => r.key === "depositOutstanding")?.emphasis).toBe(true);
-    expect(depositRows(stamped({ depositMet: true, amountReceived: "105.00", depositOutstanding: "0.00" }), "210.00").find((r) => r.key === "depositOutstanding")?.emphasis).toBe(false);
+  it("lists total, amount received and remaining balance in reading order — no deposit rows", () => {
+    const rows = depositRows(stamped({ amountReceived: "500.00", remainingBalance: "970.00" }), "1470.00");
+    expect(rows.map((r) => r.key)).toEqual(["total", "amountReceived", "remainingBalance"]);
+    expect(rows.map((r) => r.label)).toEqual(["Order total", "Amount received", "Remaining balance"]);
+    expect(rows.map((r) => r.amount)).toEqual(["1470.00", "500.00", "970.00"]);
   });
 
   it("adds an Overpaid row only when money beyond the total was verified", () => {
     expect(depositRows(stamped(), "210.00").some((r) => r.key === "overpaid")).toBe(false);
-    const rows = depositRows(stamped({ amountReceived: "250.00", overpaid: "40.00", remainingBalance: "0.00", depositMet: true }), "210.00");
+    const rows = depositRows(stamped({ amountReceived: "250.00", overpaid: "40.00", remainingBalance: "0.00" }), "210.00");
     expect(rows.at(-1)).toEqual({ key: "overpaid", label: "Overpaid", amount: "40.00" });
   });
 });
 
-describe("confirmGateNote", () => {
-  it("says what Confirm needs while the deposit is unmet, with what is verified so far", () => {
-    expect(confirmGateNote(stamped({ amountReceived: "50.00" }), money)).toBe("Confirm needs the EGP 105.00 deposit verified (EGP 50.00 verified so far).");
+describe("confirmableOf / confirmGateNote", () => {
+  it("any verified amount makes Confirm available — 500 of 1470 and 200 of 1470, with no hint", () => {
+    for (const received of ["500.00", "200.00", "0.01"]) {
+      const fields = stamped({ amountReceived: received });
+      expect(confirmableOf(fields, "1470.00")).toEqual({ confirmable: true });
+      expect(confirmGateNote(fields, "1470.00")).toBeUndefined();
+    }
   });
-  it("says nothing once the deposit is met, and nothing for a legacy order", () => {
-    expect(confirmGateNote(stamped({ depositMet: true, amountReceived: "105.00" }), money)).toBeUndefined();
-    expect(confirmGateNote(undefined, money)).toBeUndefined();
+  it("with nothing verified, shows a short neutral hint that a receipt must be verified first — never a deposit or an amount", () => {
+    expect(confirmableOf(stamped(), "1470.00")).toEqual({ confirmable: false });
+    const note = confirmGateNote(stamped(), "1470.00")!;
+    expect(note).toBe("Verify a receipt before confirming.");
+    expect(note).not.toMatch(/deposit|EGP/i);
+  });
+  it("says nothing and gates nothing for a legacy order", () => {
+    expect(confirmableOf(undefined, "1470.00")).toBeUndefined();
+    expect(confirmGateNote(undefined, "1470.00")).toBeUndefined();
   });
 });
 
 describe("remainingBalanceNote", () => {
   it("is informational: requested before shipping, never a block", () => {
-    const note = remainingBalanceNote(stamped({ depositMet: true, amountReceived: "105.00", remainingBalance: "105.00" }), money)!;
+    const note = remainingBalanceNote(stamped({ amountReceived: "105.00", remainingBalance: "105.00" }), money)!;
     expect(note).toContain("EGP 105.00");
     expect(note).toContain("before shipping");
     expect(note).toContain("does not block");
@@ -110,7 +116,7 @@ describe("proofAmountsLine / refundCapNote", () => {
     expect(proofAmountsLine({ amountClaimed: "105.00" }, money)).toBe("Customer says EGP 105.00");
     expect(proofAmountsLine({}, money)).toBeUndefined();
   });
-  it("caps refunds at what was received for a deposit order only", () => {
+  it("caps refunds at what was received for a payment-policy order only", () => {
     expect(refundCapNote(stamped({ amountReceived: "105.00" }), money)).toContain("EGP 105.00 has been received");
     expect(refundCapNote(undefined, money)).toBeUndefined();
   });
