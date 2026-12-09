@@ -295,11 +295,11 @@ describe("publishing", () => {
 });
 
 describe("cache invalidation", () => {
-  it("a successful publish declares PRODUCTS exactly once", async () => {
+  it("a successful publish declares the catalog-wide tags exactly once", async () => {
     const batch = await stageOk();
     expect((await publish(batch._id)).status).toBe(200);
     await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(revalidations[0]?.tags).toEqual(["PRODUCTS"]);
+    expect(revalidations[0]?.tags).toEqual(["PRODUCTS", "PRODUCT_DETAILS"]);
   });
 
   it("a refused publish, a rolled-back publish and a staging each declare nothing", async () => {

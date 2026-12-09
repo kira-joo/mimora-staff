@@ -6,6 +6,7 @@ import { updateVariant } from "../../../../../server/admin/variants/update-varia
 import { deleteVariant } from "../../../../../server/admin/variants/delete-variant";
 import { variantRepository } from "../../../../../server/core/repositories";
 import { AppPermission } from "../../../../../common/authorization/authorization-registry";
+import { CATALOG_WIDE_TAGS, tagsForProductIds } from "../../../../../server/core/revalidation/catalog-tags";
 
 export const GET = createGetRoute({
   auth: { permissions: [AppPermission.VARIANT.READ_ONE] },
@@ -20,7 +21,6 @@ export const PUT = createPutRoute({
   auth: { permissions: [AppPermission.VARIANT.UPDATE] },
   params: MongoIdParamsDto,
   body: UpdateVariantDto,
-  revalidateTags: ["PRODUCTS"],
   handler: async ({ params, body }) => {
     const variant = await updateVariant(params.id, {
       sku: body.sku,
@@ -42,12 +42,15 @@ export const PUT = createPutRoute({
 
     return variant;
   },
+  // Declared after the handler so `result` is inferred from its return type.
+  revalidateTags: ({ result }) => tagsForProductIds([result.productId]),
 });
 
 export const DELETE = createDeleteRoute({
   auth: { permissions: [AppPermission.VARIANT.DELETE] },
   params: MongoIdParamsDto,
-  revalidateTags: ["PRODUCTS"],
+  // The handler returns nothing, so the product is not known here; a deleted variant is rare enough to go catalog-wide.
+  revalidateTags: [...CATALOG_WIDE_TAGS],
   handler: async ({ params }) => {
     await deleteVariant(params.id);
     return;

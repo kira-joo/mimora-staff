@@ -18,8 +18,8 @@ export const POST = createPostRoute({
   successStatus: 200,
   params: OrderNumberParamsDto,
   body: CancelOrderDto,
-  // Cancelling returns the order's stock and rewrites the listing rollups the storefront's ISR pages show.
-  revalidateTags: ["PRODUCTS"],
+  // No `revalidateTags`: stock changes are not published. Listing stock signals are refreshed by the storefront's live
+  // TTL; purchasability is re-validated server-side at add-to-cart, cart update and order placement.
   handler: async ({ request, params, body }) => {
     const { owner } = await resolveOrderAccess(request, params.orderNumber);
 

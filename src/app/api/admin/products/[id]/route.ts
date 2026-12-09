@@ -5,6 +5,7 @@ import { updateProduct } from "../../../../../server/admin/products/update-produ
 import { productRepository } from "../../../../../server/core/repositories";
 import { AppPermission } from "../../../../../common/authorization/authorization-registry";
 import { assertAttributeIdentity } from "../../../../../server/catalog/attribute-catalog-store";
+import { CATALOG_WIDE_TAGS, productContentTags } from "../../../../../server/core/revalidation/catalog-tags";
 
 export const GET = createGetRoute({
   auth: { permissions: [AppPermission.PRODUCT.READ_ONE] },
@@ -19,7 +20,6 @@ export const PUT = createPutRoute({
   auth: { permissions: [AppPermission.PRODUCT.UPDATE] },
   params: MongoIdParamsDto,
   body: UpdateProductDto,
-  revalidateTags: ["PRODUCTS"],
   handler: async ({ params, body }) => {
     // Keys already on this product always pass (passed explicitly, not left to the catalog), so saving a legacy
     // product unchanged is never refused. A missing product falls through to updateProduct's own 404.
@@ -45,12 +45,17 @@ export const PUT = createPutRoute({
 
     return product;
   },
+  // A renamed product's OLD url is not published here (the old slug is gone by now); that page ages out within the
+  // storefront's 120 s live TTL.
+  // Declared after the handler so `result` is inferred from its return type.
+  revalidateTags: ({ result }) => productContentTags([result.slug]),
 });
 
 export const DELETE = createDeleteRoute({
   auth: { permissions: [AppPermission.PRODUCT.DELETE] },
   params: MongoIdParamsDto,
-  revalidateTags: ["PRODUCTS"],
+  // An archived product leaves boxes, groups and related rails too, so this is not one page's worth of tags.
+  revalidateTags: [...CATALOG_WIDE_TAGS],
   handler: async ({ params }) => {
     await productRepository.update({ where: { _id: params.id } }, { lifecycle: "archived" });
     return;

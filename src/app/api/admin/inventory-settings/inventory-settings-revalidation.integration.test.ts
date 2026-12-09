@@ -7,8 +7,8 @@ import { removeHarnessStaff, signInAsOwner, signInWithPermissions, type AdminCal
 
 /**
  * Plan #91 — the low-stock threshold feeds the storefront's "few left" signal
- * (listing cards and the product page, both cached under PRODUCTS), so saving
- * it must invalidate PRODUCTS exactly once, and a refused save must not.
+ * (listing cards and the product page, cached under PRODUCTS and PRODUCT_DETAILS), so saving
+ * it must invalidate the catalog-wide tags exactly once, and a refused save must not.
  */
 vi.mock("next/headers", async () => {
   const { harnessCookieJar } = await import("../test-support/admin-route-harness");
@@ -55,11 +55,11 @@ afterEach(() => {
 });
 
 describe("PUT /api/admin/inventory-settings — cache invalidation", () => {
-  it("a successful save invalidates PRODUCTS exactly once", async () => {
+  it("a successful save invalidates the catalog-wide tags exactly once", async () => {
     const response = await owner.call(PUT, PATH, { method: "PUT", body: { lowStockThreshold: 9 } });
     expect(response.status).toBe(200);
     await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(revalidations[0]?.tags).toEqual(["PRODUCTS"]);
+    expect(revalidations[0]?.tags).toEqual(["PRODUCTS", "PRODUCT_DETAILS"]);
   });
 
   it("a refused save (invalid body) invalidates nothing", async () => {

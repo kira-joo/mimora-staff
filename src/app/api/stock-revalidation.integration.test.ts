@@ -1,6 +1,8 @@
 import { Decimal } from "decimal.js";
 import mongoose from "mongoose";
 import { toMoney } from "@kira-joo/toolkit-common";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectToDatabase } from "src/server/core/db/connect";
 import { CustomerModel } from "src/server/identity/customer.schema";
@@ -19,14 +21,14 @@ import { removeHarnessStaff, signInAsOwner, type AdminCaller, type RouteHandler 
 import { callShopRoute, type ShopRouteHandler } from "./shop/test-support/shop-route-harness";
 
 /**
- * "Stock is transactional" — but the listing's purchasable and low-stock signals are ROLLUPS shown on ISR pages, so
- * every route that moves stock must invalidate the PRODUCTS tag, and only when it really did. The factory publishes a
- * route's declared tags only after the handler returned, so each negative case below proves "never on error" too.
+ * Stock moves are NOT published. The listing's purchasable and low-stock signals may be up to the storefront's live TTL
+ * (120 s) stale by owner decision, and purchasability is re-validated server-side at add-to-cart, cart update and order
+ * placement — so no route that only moves stock declares `revalidateTags`. Each case below proves the route still moves
+ * stock correctly AND publishes nothing; the control at the end proves the capture below can see a publication, so
+ * "nothing" is a measurement and not a broken spy.
  *
- *   place order (shop)            -> PRODUCTS            refused placement      -> none
- *   cancel order (shop)           -> PRODUCTS
- *   status -> CANCELLED (admin)   -> PRODUCTS            any other transition   -> none
- *   expire-unpaid (admin)         -> PRODUCTS only when it cancelled something
+ *   place order (shop) · customer cancel (shop) · staff status -> CANCELLED / CONFIRMED (admin)
+ *   expire-unpaid (admin) · inventory adjust and bulk-adjust (admin) · return receive (admin: source-level, below)
  */
 vi.mock("next/headers", async () => {
   const { harnessCookieJar } = await import("./admin/test-support/admin-route-harness");
@@ -42,6 +44,9 @@ const placeOrder = (await import("./shop/orders/route")).POST as ShopRouteHandle
 const customerCancel = (await import("./shop/orders/[orderNumber]/cancel/route")).POST as ShopRouteHandler;
 const adminStatus = (await import("./admin/orders/[id]/status/route")).PUT as RouteHandler;
 const adminExpire = (await import("./admin/orders/expire-unpaid/route")).POST as RouteHandler;
+const adjustStock = (await import("./admin/inventory/[id]/adjust/route")).PUT as RouteHandler;
+const bulkAdjustStock = (await import("./admin/inventory/bulk-adjust/route")).PUT as RouteHandler;
+const variantUpdate = (await import("./admin/variants/[id]/route")).PUT as RouteHandler;
 
 const realFetch = globalThis.fetch;
 const revalidations: Array<{ tags: string[] }> = [];
@@ -118,13 +123,11 @@ async function placedOrder(quantity = 2) {
   await fillCart(shop.cart._id, shop.variant._id, quantity);
   const response = await place(shop.customer._id.toString());
   expect(response.status).toBe(201);
-  await vi.waitFor(() => expect(revalidations.length).toBeGreaterThan(0));
-  revalidations.length = 0;
   return { ...shop, orderNumber: response.body.orderNumber as string, orderId: response.body.orderId as string };
 }
 
-describe("placing an order revalidates the listing", () => {
-  it("declares PRODUCTS when the order committed (stock decremented)", async () => {
+describe("placing an order publishes nothing", () => {
+  it("decrements stock and declares no tags", async () => {
     const shop = await seedShop();
     await fillCart(shop.cart._id, shop.variant._id, 2);
 
@@ -132,11 +135,11 @@ describe("placing an order revalidates the listing", () => {
 
     expect(response.status).toBe(201);
     expect((await VariantModel.findById(shop.variant._id).lean())?.stock).toBe(8);
-    await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(publishedTags()).toEqual([["PRODUCTS"]]);
+    await settle();
+    expect(publishedTags()).toEqual([]);
   });
 
-  it("declares nothing when the order is refused (more than the stock on hand) — and stock is untouched", async () => {
+  it("a refused order (more than the stock on hand) leaves stock untouched and declares nothing", async () => {
     const shop = await seedShop(1);
     await fillCart(shop.cart._id, shop.variant._id, 5);
 
@@ -149,8 +152,8 @@ describe("placing an order revalidates the listing", () => {
   });
 });
 
-describe("cancelling an order revalidates the listing", () => {
-  it("customer cancel: stock returns and PRODUCTS is declared", async () => {
+describe("cancelling an order publishes nothing", () => {
+  it("customer cancel: stock returns and no tags are declared", async () => {
     const order = await placedOrder();
     expect((await VariantModel.findById(order.variant._id).lean())?.stock).toBe(8);
 
@@ -158,33 +161,34 @@ describe("cancelling an order revalidates the listing", () => {
 
     expect(response.status).toBe(200);
     expect((await VariantModel.findById(order.variant._id).lean())?.stock).toBe(10);
-    await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(publishedTags()).toEqual([["PRODUCTS"]]);
+    await settle();
+    expect(publishedTags()).toEqual([]);
   });
 
-  it("customer cancel of an order that cannot be cancelled declares nothing", async () => {
+  it("customer cancel of an order that cannot be cancelled is refused, keeps the stock and declares nothing", async () => {
     const order = await placedOrder();
     await OrderModel.updateOne({ orderNumber: order.orderNumber }, { $set: { status: "DELIVERED" } });
 
     const response = await callShopRoute(customerCancel, `/api/shop/orders/${order.orderNumber}/cancel`, { method: "POST", customerId: order.customer._id.toString(), params: { orderNumber: order.orderNumber }, body: {} });
 
     expect(response.status).toBeGreaterThanOrEqual(400);
+    expect((await VariantModel.findById(order.variant._id).lean())?.stock).toBe(8);
     await settle();
     expect(revalidations).toEqual([]);
   });
 
-  it("staff status -> CANCELLED: stock returns and PRODUCTS is declared", async () => {
+  it("staff status -> CANCELLED: stock returns and no tags are declared", async () => {
     const order = await placedOrder();
 
     const response = await owner.call(adminStatus, `/api/admin/orders/${order.orderId}/status`, { method: "PUT", params: { id: order.orderId }, body: { status: "CANCELLED", reason: "out of the colour" } });
 
     expect(response.status).toBe(200);
     expect((await VariantModel.findById(order.variant._id).lean())?.stock).toBe(10);
-    await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(publishedTags()).toEqual([["PRODUCTS"]]);
+    await settle();
+    expect(publishedTags()).toEqual([]);
   });
 
-  it("staff status -> a transition that holds the stock (CONFIRMED) declares nothing", async () => {
+  it("staff status -> a transition that holds the stock (CONFIRMED) keeps it and declares nothing", async () => {
     const order = await placedOrder();
     // A payment-policy order is only confirmed once staff have verified some payment.
     const placed = await OrderModel.findOne({ orderNumber: order.orderNumber }).lean();
@@ -199,7 +203,7 @@ describe("cancelling an order revalidates the listing", () => {
   });
 });
 
-describe("the unpaid-order sweep revalidates only when it cancelled something", () => {
+describe("the unpaid-order sweep publishes nothing, whether or not it cancelled something", () => {
   async function seedExpiredOrder() {
     await PaymentSettingsModel.deleteMany({});
     await PaymentSettingsModel.create({ methods: [{ method: "WALLET_TRANSFER", enabled: true, order: 0, requiresProof: true, autoCancelMinutes: 60 }] });
@@ -217,12 +221,12 @@ describe("the unpaid-order sweep revalidates only when it cancelled something", 
     });
   }
 
-  it("admin sweep that cancelled an order declares PRODUCTS", async () => {
+  it("admin sweep that cancelled an order declares no tags", async () => {
     await seedExpiredOrder();
     const response = await owner.call(adminExpire, "/api/admin/orders/expire-unpaid", { method: "POST" });
     expect((await response.json()).cancelled).toHaveLength(1);
-    await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(publishedTags()).toEqual([["PRODUCTS"]]);
+    await settle();
+    expect(publishedTags()).toEqual([]);
   });
 
   it("admin sweep that found nothing declares nothing", async () => {
@@ -233,16 +237,69 @@ describe("the unpaid-order sweep revalidates only when it cancelled something", 
     expect(revalidations).toEqual([]);
   });
 
-  it("admin sweep run twice: the second run cancels nothing and declares nothing", async () => {
+  it("admin sweep run twice: the second run cancels nothing, and neither run declares anything", async () => {
     await seedExpiredOrder();
     const first = await owner.call(adminExpire, "/api/admin/orders/expire-unpaid", { method: "POST" });
     expect((await first.json()).cancelled).toHaveLength(1);
-    await vi.waitFor(() => expect(revalidations).toHaveLength(1));
+    await settle();
+    expect(revalidations).toEqual([]);
 
-    revalidations.length = 0;
     const second = await owner.call(adminExpire, "/api/admin/orders/expire-unpaid", { method: "POST" });
     expect((await second.json()).cancelled).toEqual([]);
     await settle();
     expect(revalidations).toEqual([]);
+  });
+});
+
+describe("inventory adjustments publish nothing", () => {
+  it("a single adjustment moves the stock and declares no tags", async () => {
+    const shop = await seedShop(10);
+
+    const response = await owner.call(adjustStock, `/api/admin/inventory/${shop.variant._id}/adjust`, { method: "PUT", params: { id: shop.variant._id.toString() }, body: { delta: -3, reason: "DAMAGE", note: "Dropped" } });
+
+    expect(response.status).toBe(200);
+    expect((await VariantModel.findById(shop.variant._id).lean())?.stock).toBe(7);
+    await settle();
+    expect(revalidations).toEqual([]);
+  });
+
+  it("a bulk adjustment moves the stock and declares no tags", async () => {
+    const shop = await seedShop(10);
+
+    const response = await owner.call(bulkAdjustStock, "/api/admin/inventory/bulk-adjust", { method: "PUT", body: { items: [{ variantId: shop.variant._id.toString(), delta: 5, reason: "RECEIPT" }] } });
+
+    expect(response.status).toBe(200);
+    expect((await VariantModel.findById(shop.variant._id).lean())?.stock).toBe(15);
+    await settle();
+    expect(revalidations).toEqual([]);
+  });
+});
+
+describe("the capture can see a publication, and no stock-only route declares tags", () => {
+  it("CONTROL: a variant price edit (catalog content) is published — so the empty captures above are a measurement", async () => {
+    const shop = await seedShop(10);
+
+    const response = await owner.call(variantUpdate, `/api/admin/variants/${shop.variant._id}`, { method: "PUT", params: { id: shop.variant._id.toString() }, body: { price: "120.00" } });
+
+    expect(response.status).toBe(200);
+    await vi.waitFor(() => expect(revalidations).toHaveLength(1));
+    expect(publishedTags()).toEqual([["PRODUCTS", "PRODUCT:tee"]]);
+  });
+
+  it("source guard: the stock-only routes (including return receive, which needs a whole return flow to drive) declare no revalidateTags", () => {
+    const routes = [
+      "shop/orders/route.ts",
+      "shop/orders/[orderNumber]/cancel/route.ts",
+      "admin/orders/[id]/status/route.ts",
+      "admin/orders/expire-unpaid/route.ts",
+      "admin/inventory/[id]/adjust/route.ts",
+      "admin/inventory/bulk-adjust/route.ts",
+      "admin/returns/[id]/receive/route.ts",
+    ];
+    for (const route of routes) {
+      const source = readFileSync(path.join(__dirname, route), "utf8");
+      // Comments may mention the word; a declaration is `revalidateTags:` at the start of a line.
+      expect(source, route).not.toMatch(/^\s*revalidateTags\s*:/m);
+    }
   });
 });

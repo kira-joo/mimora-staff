@@ -5,6 +5,7 @@ import { CreateVariantDto } from "../../../../server/admin/dto/create-variant.dt
 import { listVariants } from "../../../../server/admin/variants/list-variants";
 import { createVariant } from "../../../../server/admin/variants/create-variant";
 import { AppPermission } from "../../../../common/authorization/authorization-registry";
+import { tagsForProductIds } from "../../../../server/core/revalidation/catalog-tags";
 
 export const GET = createGetRoute({
   auth: { permissions: [AppPermission.VARIANT.READ] },
@@ -18,7 +19,6 @@ export const GET = createGetRoute({
 export const POST = createPostRoute({
   auth: { permissions: [AppPermission.VARIANT.CREATE] },
   body: CreateVariantDto,
-  revalidateTags: ["PRODUCTS"],
   handler: async ({ body, user }) => {
     const variant = await createVariant({
       productId: body.productId,
@@ -42,4 +42,6 @@ export const POST = createPostRoute({
 
     return variant;
   },
+  // Declared after the handler so `result` is inferred from its return type.
+  revalidateTags: ({ result }) => tagsForProductIds([result.productId]),
 });

@@ -15,7 +15,8 @@ import { CustomPermission } from "../../../../../common/authorization/authorizat
 export const POST = createPostRoute({
   auth: { permissions: [CustomPermission.ORDER_TRANSITION] },
   successStatus: 200,
-  // Each cancelled order released its stock; a sweep that cancelled nothing changed nothing.
-  revalidateTags: ({ result }) => (result.cancelled.length > 0 ? ["PRODUCTS"] : []),
+  // No `revalidateTags`: stock changes (each cancelled order releasing its stock) are not published. Listing stock
+  // signals are refreshed by the storefront's live TTL; purchasability is re-validated server-side at add-to-cart,
+  // cart update and order placement.
   handler: async () => expireUnpaidOrders(new Date()),
 });

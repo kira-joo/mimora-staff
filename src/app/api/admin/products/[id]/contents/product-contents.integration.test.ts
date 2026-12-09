@@ -96,7 +96,7 @@ const productFacts = async (id: string) => {
 const slugs = (items: Array<{ slug: string; quantity: number }>) => items.map((item) => [item.slug, item.quantity]);
 
 describe("setting and reading contents", () => {
-  it("stores items in order with quantities, returns the live read view, leaves every box and item field alone, publishes PRODUCTS once", async () => {
+  it("stores items in order with quantities, returns the live read view, leaves every box and item field alone, publishes the box page tag once", async () => {
     const box = await seedProduct("box");
     const [a, b, c] = [await seedProduct("a"), await seedProduct("b", "draft"), await seedProduct("c")];
     const before = await Promise.all([box, a, b, c].map(productFacts));
@@ -117,7 +117,8 @@ describe("setting and reading contents", () => {
     expect(saved.body.items[0]).toMatchObject({ name: L("c item", "قطعة c"), image: { publicId: "mimora/products/c" } });
     expect(await Promise.all([box, a, b, c].map(productFacts))).toEqual(before);
     expect((await readContents(box)).body).toEqual(saved.body);
-    await vi.waitFor(() => expect(revalidations).toEqual([["PRODUCTS"]]));
+    // The box's own page and the lists — not the whole catalogue's product pages.
+    await vi.waitFor(() => expect(revalidations).toEqual([["PRODUCTS", "PRODUCT:box"]]));
   });
 
   it("does not move the box's updatedAt (an open product form is not reset)", async () => {
@@ -303,7 +304,7 @@ describe("what the storefront shows", () => {
     expect(detail.includedProducts[0].images.map((i) => (i as unknown as { publicId: string }).publicId)).toEqual(["new-main"]);
     expect(await productFacts(box)).toEqual(boxBefore);
     expect(await updatedAt(box)).toEqual(boxUpdatedAt);
-    // Both included-product mutations publish PRODUCTS, which is what refreshes the box's cached page.
+    // Both included-product mutations publish PRODUCTS (the lists); the lifecycle change also publishes PRODUCT_DETAILS, which is what refreshes the box's cached page.
     await vi.waitFor(() => expect(revalidations.filter((tags) => tags.includes("PRODUCTS")).length).toBeGreaterThanOrEqual(2));
   });
 });

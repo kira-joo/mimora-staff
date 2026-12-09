@@ -38,12 +38,8 @@ export const POST = createPostRoute({
   auth: false,
   successStatus: 201,
   body: PlaceOrderDto,
-  /*
-   * Placing an order decrements per-variant stock and rewrites the products' listing rollups (purchasable count,
-   * available options, low-stock facts) that the storefront's ISR listing and detail pages show. Declared here, never
-   * in the repository: the factory publishes it only when the transaction committed and the handler returned.
-   */
-  revalidateTags: ["PRODUCTS"],
+  // No `revalidateTags`: stock changes are not published. Listing stock signals are refreshed by the storefront's live
+  // TTL; purchasability is re-validated server-side at add-to-cart, cart update and order placement.
   handler: async ({ request, body }) => {
     const actor = await resolveShopActor(request);
 

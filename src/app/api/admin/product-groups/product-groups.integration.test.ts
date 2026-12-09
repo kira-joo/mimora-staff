@@ -136,7 +136,7 @@ describe("creating and naming a group", () => {
 });
 
 describe("membership", () => {
-  it("adds products in order with their labels; each product keeps everything else; publishes PRODUCTS once", async () => {
+  it("adds products in order with their labels; each product keeps everything else; publishes the catalog-wide tags once", async () => {
     const [brown, pink, cream] = [await seedProduct("brown"), await seedProduct("pink"), await seedProduct("cream")];
     const before = await Promise.all([brown, pink, cream].map(productFacts));
     const { body: created } = await createGroup();
@@ -155,7 +155,7 @@ describe("membership", () => {
       [cream, "Cream", 2],
     ]);
     expect(await Promise.all([brown, pink, cream].map(productFacts))).toEqual(before);
-    await vi.waitFor(() => expect(revalidations).toEqual([["PRODUCTS"]]));
+    await vi.waitFor(() => expect(revalidations).toEqual([["PRODUCTS", "PRODUCT_DETAILS"]]));
   });
 
   it("reorders, relabels and removes in one save; a removed product is simply ungrouped", async () => {
@@ -305,7 +305,7 @@ describe("deleting a group", () => {
     expect(await ProductModel.countDocuments({ _id: { $in: [brown, pink] } })).toBe(2);
     expect((await stored(brown))?.group).toBeUndefined();
     expect(await Promise.all([brown, pink].map(productFacts))).toEqual(before);
-    await vi.waitFor(() => expect(revalidations).toEqual([["PRODUCTS"]]));
+    await vi.waitFor(() => expect(revalidations).toEqual([["PRODUCTS", "PRODUCT_DETAILS"]]));
   });
 
   it("a group already deleted is a 404, and publishes nothing", async () => {

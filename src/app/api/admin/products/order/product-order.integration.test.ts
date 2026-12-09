@@ -136,7 +136,8 @@ describe("PUT /api/admin/products/order", () => {
     expect((await get()).body.map((p) => p.slug)).toEqual(["b", "c", "a"]);
 
     await settle();
-    expect(revalidations.flat()).toContain("PRODUCTS");
+    // An arrangement changes lists only: no product page shows the order.
+    expect(revalidations).toEqual([["PRODUCTS"]]);
   });
 
   it("writes only what changes: re-saving the same arrangement updates 0", async () => {

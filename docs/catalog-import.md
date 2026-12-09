@@ -32,7 +32,7 @@ a batch is a snapshot of a file, not an editor.
   `updateVariant`, `adjustStock`), so every rule they enforce holds: default-locale completeness for a live product (D-11),
   option-key immutability, SKU and `variantKey` uniqueness, the store's default backorder policy, the listing rollup.
 - All or nothing: a failure on any row leaves no product, variant or movement.
-- `revalidateTags: ["PRODUCTS"]` is declared by the route and fires only after a successful commit. A refused, rolled-back or staged
+- The catalog-wide tags (`PRODUCTS`, `PRODUCT_DETAILS`) are declared by the publish route and fire only after a successful commit. A refused, rolled-back or staged
   batch invalidates nothing.
 
 ## The file

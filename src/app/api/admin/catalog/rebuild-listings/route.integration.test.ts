@@ -12,7 +12,7 @@ import { removeHarnessStaff, signInAsOwner, signInWithPermissions, type AdminCal
 /**
  * `POST /api/admin/catalog/rebuild-listings`: the backfill for products written before a listing rollup field existed.
  * It must fill the missing fields, be safe to run twice, be refused to anyone without `Catalog.publish` (changing
- * nothing and invalidating nothing), and declare the PRODUCTS tag only when it succeeded.
+ * nothing and invalidating nothing), and declare the catalog-wide tags only when it succeeded.
  */
 vi.mock("next/headers", async () => {
   const { harnessCookieJar } = await import("../../test-support/admin-route-harness");
@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("POST /api/admin/catalog/rebuild-listings", () => {
-  it("gives a product written before the rollup fields existed its availableOptions and low-stock facts, and revalidates PRODUCTS", async () => {
+  it("gives a product written before the rollup fields existed its availableOptions and low-stock facts, and revalidates the catalog-wide tags", async () => {
     const product = await seedLegacyProduct("legacy");
     const before = await listingOf(product._id);
     expect(before?.availableOptions).toBeUndefined();
@@ -83,7 +83,7 @@ describe("POST /api/admin/catalog/rebuild-listings", () => {
     expect(after?.purchasableVariantCount).toBe(1);
     expect(after?.minTrackedStock).toBe(2);
     await vi.waitFor(() => expect(revalidations).toHaveLength(1));
-    expect(revalidations[0]?.tags).toEqual(["PRODUCTS"]);
+    expect(revalidations[0]?.tags).toEqual(["PRODUCTS", "PRODUCT_DETAILS"]);
   });
 
   it("is idempotent: a second run changes nothing", async () => {

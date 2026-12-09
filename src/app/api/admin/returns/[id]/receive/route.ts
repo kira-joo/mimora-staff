@@ -11,7 +11,8 @@ export const PUT = createPutRoute({
   auth: { permissions: [CustomPermission.RETURN_RECEIVE] },
   params: MongoIdParamsDto,
   body: ReceiveReturnDto,
-  revalidateTags: ["PRODUCTS"],
+  // No `revalidateTags`: stock changes are not published. Listing stock signals are refreshed by the storefront's live
+  // TTL; purchasability is re-validated server-side at add-to-cart, cart update and order placement.
   handler: async ({ request, params, body, user }) =>
     runIdempotentMutation({
       route: ROUTE,

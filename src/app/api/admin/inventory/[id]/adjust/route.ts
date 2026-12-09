@@ -8,7 +8,8 @@ export const PUT = createPutRoute({
   auth: { permissions: [CustomPermission.INVENTORY_ADJUST] },
   params: MongoIdParamsDto,
   body: AdjustStockDto,
-  revalidateTags: ["PRODUCTS"],
+  // No `revalidateTags`: stock changes are not published. Listing stock signals are refreshed by the storefront's live
+  // TTL; purchasability is re-validated server-side at add-to-cart, cart update and order placement.
   handler: async ({ params, body, user }) => {
     const variant = await adjustStock({
       variantId: params.id,

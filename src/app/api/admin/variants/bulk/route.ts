@@ -4,6 +4,7 @@ import { BulkCreateVariantsDto, BulkUpdateVariantsDto } from "../../../../../ser
 import { bulkCreateVariants } from "../../../../../server/admin/variants/bulk-create-variants";
 import { bulkUpdateVariants } from "../../../../../server/admin/variants/bulk-update-variants";
 import { AppPermission } from "../../../../../common/authorization/authorization-registry";
+import { tagsForProductIds } from "../../../../../server/core/revalidation/catalog-tags";
 
 /**
  * POST — create the chosen combinations of a product's variant matrix, all or none, with opening stock.
@@ -13,7 +14,6 @@ export const POST = createPostRoute({
   auth: { permissions: [AppPermission.VARIANT.CREATE] },
   body: BulkCreateVariantsDto,
   successStatus: 201,
-  revalidateTags: ["PRODUCTS"],
   handler: async ({ body, user }) =>
     bulkCreateVariants({
       productId: body.productId,
@@ -27,6 +27,8 @@ export const POST = createPostRoute({
         stock: row.stock,
       })),
     }),
+  // Declared after the handler so `result` is inferred from its return type.
+  revalidateTags: ({ result }) => tagsForProductIds(result.map((variant) => variant.productId)),
 });
 
 /**
@@ -36,7 +38,6 @@ export const POST = createPostRoute({
 export const PUT = createPutRoute({
   auth: { permissions: [AppPermission.VARIANT.UPDATE] },
   body: BulkUpdateVariantsDto,
-  revalidateTags: ["PRODUCTS"],
   handler: async ({ body }) =>
     bulkUpdateVariants({
       productId: body.productId,
@@ -48,4 +49,6 @@ export const PUT = createPutRoute({
         discontinued: row.discontinued,
       })),
     }),
+  // Declared after the handler so `result` is inferred from its return type.
+  revalidateTags: ({ result }) => tagsForProductIds(result.map((variant) => variant.productId)),
 });

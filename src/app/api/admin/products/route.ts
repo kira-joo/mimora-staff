@@ -6,6 +6,7 @@ import { listProducts } from "../../../../server/admin/products/list-products";
 import { createProduct } from "../../../../server/admin/products/create-product";
 import { AppPermission } from "../../../../common/authorization/authorization-registry";
 import { assertAttributeIdentity } from "../../../../server/catalog/attribute-catalog-store";
+import { productContentTags } from "../../../../server/core/revalidation/catalog-tags";
 
 export const GET = createGetRoute({
   auth: { permissions: [AppPermission.PRODUCT.READ] },
@@ -20,7 +21,6 @@ export const POST = createPostRoute({
   auth: { permissions: [AppPermission.PRODUCT.CREATE] },
   body: CreateProductDto,
   query: CreateProductQueryDto,
-  revalidateTags: ["PRODUCTS"],
   handler: async ({ body, query }) => {
     // A NEW attribute may not reuse an existing attribute's name (catalog import applies the same rule per row).
     if (body.attributes) await assertAttributeIdentity(body.attributes);
@@ -43,4 +43,6 @@ export const POST = createPostRoute({
 
     return product;
   },
+  // Declared after the handler so `result` is inferred from its return type.
+  revalidateTags: ({ result }) => productContentTags([result.slug]),
 });

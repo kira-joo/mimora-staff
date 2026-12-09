@@ -5,6 +5,7 @@ import { readProductGroupDetail } from "../../../../../server/admin/product-grou
 import { renameProductGroup } from "../../../../../server/admin/product-groups/rename-product-group";
 import { deleteProductGroup } from "../../../../../server/admin/product-groups/delete-product-group";
 import { AppPermission } from "../../../../../common/authorization/authorization-registry";
+import { CATALOG_WIDE_TAGS } from "../../../../../server/core/revalidation/catalog-tags";
 
 export const GET = createGetRoute({
   auth: { permissions: [AppPermission.PRODUCT_GROUP.READ_ONE] },
@@ -24,7 +25,7 @@ export const PUT = createPutRoute({
 export const DELETE = createDeleteRoute({
   auth: { permissions: [AppPermission.PRODUCT_GROUP.DELETE] },
   params: MongoIdParamsDto,
-  revalidateTags: ["PRODUCTS"],
+  revalidateTags: [...CATALOG_WIDE_TAGS],
   handler: async ({ params }) => {
     await deleteProductGroup(params.id);
     return;
