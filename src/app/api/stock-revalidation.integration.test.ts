@@ -22,8 +22,8 @@ import { callShopRoute, type ShopRouteHandler } from "./shop/test-support/shop-r
 
 /**
  * Stock moves are NOT published. The listing's purchasable and low-stock signals may be up to the storefront's live TTL
- * (120 s) stale by owner decision, and purchasability is re-validated server-side at add-to-cart, cart update and order
- * placement — so no route that only moves stock declares `revalidateTags`. Each case below proves the route still moves
+ * (120 s) stale by owner decision, and purchasability is re-validated server-side by the cart quote and,
+ * atomically, at order placement — so no route that only moves stock declares `revalidateTags`. Each case below proves the route still moves
  * stock correctly AND publishes nothing; the control at the end proves the capture below can see a publication, so
  * "nothing" is a measurement and not a broken spy.
  *

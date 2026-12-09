@@ -12,8 +12,8 @@ export const PUT = createPutRoute({
   params: MongoIdParamsDto,
   body: UpdateOrderStatusDto,
   // No `revalidateTags`: stock changes (a CANCELLED order releasing its stock) are not published. Listing stock signals
-  // are refreshed by the storefront's live TTL; purchasability is re-validated server-side at add-to-cart, cart update
-  // and order placement.
+  // are refreshed by the storefront's live TTL; purchasability is re-validated server-side by the cart
+  // quote and, atomically, at order placement.
   handler: async ({ request, params, body, user }) =>
     runIdempotentMutation({
       route: ROUTE,
