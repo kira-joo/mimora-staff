@@ -11,18 +11,17 @@ import { NotificationItem } from "src/features/notifications/notification-item";
 import { waitLabel } from "src/features/payments/payment-ageing";
 import { OrderStatusSignal } from "src/features/status/status-signal";
 import type { OrderStatus } from "src/api/orders.endpoints";
-
-const REFRESH_MS = 60_000;
+import { TODAY_REFRESH_MS } from "src/common/config/refresh-intervals";
 
 /**
  * Today — the operational landing page. Large figures, large links, no
  * decorative charts: what needs doing, how many, and one tap to the queue that
  * does it. Each panel renders only if the server sent that section — the
  * server omits what the caller may not read, so there is no permission logic
- * here to get wrong. Refreshes itself every minute.
+ * here to get wrong. Refreshes itself every few minutes (`TODAY_REFRESH_MS`).
  */
 export function TodayView() {
-  const query = useRequesterQuery({ endpoint: todayEndpoint, queryOptions: { refetchInterval: REFRESH_MS } });
+  const query = useRequesterQuery({ endpoint: todayEndpoint, queryOptions: { refetchInterval: TODAY_REFRESH_MS, refetchIntervalInBackground: false } });
   return (
     <PageShell title="Today" description="What needs doing right now.">
       <QueryState query={query} entityName="today">

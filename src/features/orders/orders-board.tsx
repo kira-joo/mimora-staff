@@ -16,9 +16,9 @@ import { AppRoute } from "src/common/routes/app-route";
 import { usePermission } from "src/features/auth/use-permission";
 import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/status-signal";
 import { ORDER_STATUS, TONE_VAR } from "src/features/status/status-vocabulary";
+import { ORDERS_BOARD_REFRESH_MS } from "src/common/config/refresh-intervals";
 import { ADVANCE_LABEL, advanceStepsFor, isOverdue, waitingLabel } from "./board-model";
 
-const REFRESH_MS = 30_000;
 const MODES: Array<{ value: FulfilmentMode | undefined; label: string }> = [
   { value: undefined, label: "All" },
   { value: "DELIVERY", label: "Delivery" },
@@ -54,7 +54,7 @@ export function OrdersBoard() {
     endpoint: getOrdersBoardEndpoint,
     options: { query: { ...(mode ? { mode } : {}), ...(settledSearch.length >= 2 ? { search: settledSearch } : {}) } },
     // Keep the old columns on screen while a new search or filter loads, instead of flashing the whole board empty.
-    queryOptions: { refetchInterval: REFRESH_MS, placeholderData: keepPreviousData },
+    queryOptions: { refetchInterval: ORDERS_BOARD_REFRESH_MS, refetchIntervalInBackground: false, placeholderData: keepPreviousData },
   });
 
   return (

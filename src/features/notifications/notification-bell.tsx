@@ -12,8 +12,8 @@ import { AppRoute } from "src/common/routes/app-route";
 import { usePermission } from "src/features/auth/use-permission";
 import { bellLabel, unreadBadge } from "./notification-display";
 import { NotificationItem } from "./notification-item";
+import { NOTIFICATIONS_POLL_MS } from "src/common/config/refresh-intervals";
 
-const POLL_MS = 60_000;
 const PANEL_SIZE = 8;
 
 /**
@@ -38,7 +38,7 @@ function BellWithPanel() {
 
   const count = useRequesterQuery({
     endpoint: unreadNotificationCountEndpoint,
-    queryOptions: { refetchInterval: POLL_MS, meta: { skipErrorToast: true } },
+    queryOptions: { refetchInterval: NOTIFICATIONS_POLL_MS, refetchIntervalInBackground: false, meta: { skipErrorToast: true } },
   });
   const unread = count.data?.unread ?? 0;
   const badge = unreadBadge(unread);
