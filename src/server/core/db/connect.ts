@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ensureIndexes } from "./ensure-indexes";
+import { freshBootStep, recordBootStep } from "./boot-state";
 import { assertStoreIdentity } from "./store-identity";
 
 /**
@@ -74,13 +74,27 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
        *
        * Inside the memoised promise rather than after it, so concurrent callers
        * on a cold start share the one wait instead of each starting their own.
+       *
+       * **Once per deployment, not once per instance** (`boot-state.ts`). The index set only changes when a new
+       * deployment ships new schemas, so the check — one `listIndexes` for each of ~100 models — runs when this
+       * deployment has not yet recorded a successful pass (or the record is over 24 h old), and the marker is written
+       * only AFTER it passed, so a failed or refused check is retried by the next instance, never skipped. Without a
+       * deployment key (local, CI, tests) nothing is skipped. `ensure-indexes` is imported only when it will run,
+       * which also keeps all 99 model schemas out of an instance that skips it.
        */
       .then(async (connection) => {
         // Whose data is this? Checked FIRST, before ensureIndexes: a deployment pointed at the wrong database (another
         // store's, or an unmarked one) must refuse without writing anything there — not even an index or a collection.
         // A read of one document needs no index. Once per process: the memo below is the only caller that reaches it.
-        await assertStoreIdentity(connection.connection.db!, process.env);
-        await ensureIndexes();
+        // NEVER gated by the boot marker: the marker is written only after this passes, and this runs on every connect.
+        const db = connection.connection.db!;
+        await assertStoreIdentity(db, process.env);
+
+        if (!(await freshBootStep(db, "indexes"))) {
+          const { ensureIndexes } = await import("./ensure-indexes");
+          await ensureIndexes();
+          await recordBootStep(db, "indexes");
+        }
         return connection;
       })
       .catch((error: unknown) => {

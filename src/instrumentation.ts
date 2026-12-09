@@ -80,11 +80,27 @@ export async function register(): Promise<void> {
    * Nothing is weakened by not rethrowing: every request already runs `connectToDatabase()` itself (the toolkit's
    * `database.connect`, `toolkit.config.ts`), which re-checks the store identity and the indexes and refuses the request
    * while they fail — and, because it clears its memo on failure, recovers by itself once the database is back. The
-   * permission sync and role seed below are idempotent and run again on the next cold start.
+   * permission sync and role seed below are idempotent, and with no success marker (a failure writes none) the next
+   * cold start runs them again.
    */
   try {
     const { connectToDatabase } = await import("./server/core/db/connect");
-    await connectToDatabase();
+    const connection = await connectToDatabase();
+
+    /*
+     * The rest is once per DEPLOYMENT, not once per instance (`server/core/db/boot-state.ts`): the phone cross-check,
+     * the permission reconcile (~170 permissions) and the role seed only change when a new deployment ships, so the
+     * first instance does them and records a marker, and later instances skip them — until the marker is 24 h old, or
+     * is deleted by hand to force a re-check. The marker is written only after ALL of it succeeded; a failure leaves
+     * none, so the next instance repeats it. Without a deployment key (local, CI) nothing is skipped.
+     */
+    const { freshBootStep, recordBootStep } = await import("./server/core/db/boot-state");
+    const db = connection.connection.db!;
+    const verified = await freshBootStep(db, "access-control");
+    if (verified) {
+      console.log(`[boot] access control verified for this deployment at ${verified.verifiedAt.toISOString()} — skipped`);
+      return;
+    }
 
     // The phone country must be the store's own: cross-check it against the merchant's contact number.
     const { phoneCountryMismatch } = await import("./server/core/config/store-phone-country");
@@ -114,6 +130,8 @@ export async function register(): Promise<void> {
     // Staff routes are guarded by granular StaffUser.* permissions; a role that held the retired StaffUser.manage keeps its access.
     const legacy = await migrateLegacyStaffManage();
     if (legacy.rolesUpdated > 0) console.log(`[roles] migrated ${legacy.rolesUpdated} role(s) off the retired StaffUser.manage onto StaffUser.read/create/update`);
+
+    await recordBootStep(db, "access-control");
   } catch (error) {
     // Loud, once, at boot — the request path will refuse (and retry) on its own until the database is reachable.
     console.error("[boot] database startup steps failed; requests will retry the connection and refuse until it succeeds:", error);

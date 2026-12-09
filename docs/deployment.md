@@ -114,6 +114,7 @@ never point a preview at the production database.
 - **Indexes build at first connect.** `ensureIndexes()` builds every declared index and **refuses to start** if
   one cannot be built. On a fresh database that is a few seconds of first-request latency; on an existing one, a
   duplicate that blocks a unique index is the "refusing to start" message — reconcile the data, do not bypass it.
+  This runs once per **deployment**, not once per instance — see "Once-per-deployment boot work" below.
 - **Network access.** Vercel functions have no fixed egress addresses on standard plans, so an Atlas IP
   allow-list of specific addresses will not work; use Atlas's Vercel integration / private connectivity if
   available to your plan, or an allow-list of `0.0.0.0/0` **with** a strong database user (decide deliberately).
@@ -228,6 +229,32 @@ default roles. Nothing but this command writes the marker. Full guarantees: `scr
 **The storefront must carry the same `STORE_ID`** (its own environment variable, paired with this one). Deploy both
 with the same value; the storefront checks this backend's `/api/storefront/identity` answer against its own.
 
+## Once-per-deployment boot work
+
+A new serverless instance used to repeat, on every cold start, work that only changes when a new deployment ships:
+`ensureIndexes()` (one `listIndexes` for each of ~100 models), the phone-country cross-check, the permission reconcile
+(~170 permissions), the default-role seed and the legacy `StaffUser.manage` migration. They now run **once per
+deployment**, and again at most every 24 hours.
+
+- **The marker.** After the work succeeds, the instance writes a document to the raw `bootstate` collection (not a
+  Mongoose model): `{ _id: "indexes" | "access-control", deploymentKey, verifiedAt }`. `indexes` gates `ensureIndexes()`
+  (in `connectToDatabase`); `access-control` gates the other four (in `instrumentation.ts`). An instance that finds a
+  marker for its own deployment, younger than 24 hours, skips that step and logs
+  `[boot] access control verified for this deployment at <iso> — skipped`. The marker is written only **after** the
+  step succeeded, so a failed or refused boot is retried by the next instance, never skipped.
+- **The deployment key** is `VERCEL_DEPLOYMENT_ID`, else `VERCEL_GIT_COMMIT_SHA`. A redeploy changes it, so a new
+  deployment always re-verifies. With neither set (local development, CI, tests, any non-Vercel host) nothing is
+  ever skipped: every boot runs the full work, exactly as before.
+- **Never gated:** the store-identity guard. It runs on every connect, before any of the above.
+- **Self-healing, no deploy step.** There is no script to run; the first request-path boot of each deployment does
+  the work. Two instances starting together may both run it (it is idempotent) and both upsert the same `_id`.
+- **Forcing a re-check** (after dropping an index by hand, or editing permissions or roles directly in the
+  database): delete the markers — `db.bootstate.deleteMany({})` — and the next instance to start redoes everything and
+  writes new ones. Or just redeploy. Do not point two deployments at one database: they would overwrite each
+  other's marker and re-verify on every start.
+- Code: `src/server/core/db/boot-state.ts`; tests: `boot-state.test.ts`, `connect-boot-state.integration.test.ts`,
+  `src/instrumentation-boot.integration.test.ts`.
+
 ## First Owner
 
 A new deployment has no staff account. After the database is adopted (**Store identity**) and the backend has booted
@@ -300,3 +327,4 @@ Replace `api.example.com` / `shop.example.com` with the real origins. Tick each;
 - Whether the storefront's forwarded client address survives Vercel's proxy (expected: it does not).
 - SMTP delivery, SPF/DKIM/DMARC alignment, and Cloudinary `type: "private"` against the live service.
 - Latency and connection-limit behaviour against a remote replica set.
+- That Vercel sets `VERCEL_DEPLOYMENT_ID` / `VERCEL_GIT_COMMIT_SHA` at runtime, so the once-per-deployment boot marker actually skips work (locally and in CI it never does, by design).

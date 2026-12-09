@@ -104,6 +104,8 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   { name: "NODE_ENV", requirement: "provided", secret: false, description: "Set by Next (`production` under `next start`). Never set it by hand." },
   { name: "NEXT_RUNTIME", requirement: "provided", secret: false, description: "Set by Next to tell the node and edge runtimes apart." },
   { name: "NEXT_PHASE", requirement: "provided", secret: false, description: "Set by Next; distinguishes `next build` from a running server. The boot gate is skipped during the build." },
+  { name: "VERCEL_DEPLOYMENT_ID", requirement: "provided", secret: false, description: "Set by Vercel; identifies the running deployment. Index and access-control startup checks run once per deployment, keyed on it (`server/core/db/boot-state.ts`). Unset elsewhere, where every boot runs them." },
+  { name: "VERCEL_GIT_COMMIT_SHA", requirement: "provided", secret: false, description: "Set by Vercel; the deployment key when `VERCEL_DEPLOYMENT_ID` is absent." },
 
   // Database
   {
