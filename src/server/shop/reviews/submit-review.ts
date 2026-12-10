@@ -1,3 +1,4 @@
+import { isCustomLine } from "../../commerce/is-custom-line";
 import { ConflictError, NotFoundError } from "@kira-joo/backend-toolkit-core";
 import mongoose from "mongoose";
 import type { CustomerIdentity } from "../../core/auth/resolve-customer";
@@ -48,14 +49,16 @@ export async function submitReview(input: SubmitReviewInput): Promise<ReviewView
     select: { status: true },
   });
 
-  const orderLines = deliveredOrders.length
+  const allOrderLines = deliveredOrders.length
     ? await orderLineRepository.findAll({
         where: { orderId: { $in: deliveredOrders.map((order) => order._id) } },
         select: { orderId: true, variantId: true },
       })
     : [];
+  // A custom item is not a product and cannot be reviewed.
+  const orderLines = allOrderLines.filter((line) => !isCustomLine(line) && line.variantId !== undefined);
 
-  const variantIds = [...new Set(orderLines.map((line) => line.variantId.toString()))];
+  const variantIds = [...new Set(orderLines.map((line) => line.variantId!.toString()))];
   const variants = variantIds.length
     ? await variantRepository.findByIds(variantIds, { select: { productId: true } })
     : [];
@@ -63,7 +66,7 @@ export async function submitReview(input: SubmitReviewInput): Promise<ReviewView
 
   const productIdsByOrder = new Map<string, Set<string>>();
   for (const line of orderLines) {
-    const purchasedProductId = productIdByVariant.get(line.variantId.toString());
+    const purchasedProductId = productIdByVariant.get(line.variantId!.toString());
     if (!purchasedProductId) continue;
     const orderKey = line.orderId.toString();
     if (!productIdsByOrder.has(orderKey)) productIdsByOrder.set(orderKey, new Set());

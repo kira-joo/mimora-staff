@@ -1,3 +1,4 @@
+import { isCustomLine } from "../commerce/is-custom-line";
 import type mongoose from "mongoose";
 import { AppRoute } from "../../common/routes/app-route";
 import { inventorySettingsRepository, orderLineRepository, variantRepository } from "../core/repositories";
@@ -50,6 +51,7 @@ export async function notifyStockAfterOrder(orderId: mongoose.Types.ObjectId): P
     const lines = await orderLineRepository.findAll({ where: { orderId }, lean: true });
     const taken = new Map<string, { variantId: mongoose.Types.ObjectId; quantity: number }>();
     for (const line of lines) {
+      if (isCustomLine(line) || !line.variantId) continue;
       const key = line.variantId.toString();
       taken.set(key, { variantId: line.variantId, quantity: (taken.get(key)?.quantity ?? 0) + line.quantity });
     }

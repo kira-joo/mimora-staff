@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { StoreFormatProvider } from "src/common/format/store-format";
-import { editable } from "./admin-edit-fixtures";
+import { customLine, editable, line } from "./admin-edit-fixtures";
 import { AdminOrderEditor } from "./admin-order-editor";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/orders/x/edit" }));
@@ -96,5 +96,53 @@ describe("AdminOrderEditor — the order fixture", () => {
     const out = render(o);
     expect(out).toContain("Price set by staff");
     expect(out).toContain('value="80.00"');
+  });
+});
+
+describe("AdminOrderEditor — custom items", () => {
+  const withCustom = () =>
+    editable({
+      current: { ...editable().current, lines: [line(), customLine({ productName: "بطاقة هدية Gift card طويلة جداً" })] },
+      draft: {
+        ...editable().draft,
+        lines: [
+          { lineId: "line-1", variantId: "var-1", quantity: 2, note: "" },
+          { kind: "CUSTOM", lineId: "line-custom", name: { en: "Gift card", ar: "بطاقة هدية" }, unitPrice: "100.00", quantity: 1, description: "Valid for one year", note: "wrap" },
+        ],
+      },
+    });
+
+  it("offers Add custom item next to Add a product", () => {
+    const out = render();
+    expect(out).toContain("Add a product");
+    expect(out).toContain("Add a custom item");
+    expect(out).toContain("Add custom item");
+  });
+
+  it("renders a custom line badged, with editable names (Arabic rtl), price, quantity, description and note, and none of the catalogue controls", () => {
+    const out = render(withCustom());
+    expect(out).toContain("Items (2)");
+    expect(out).toContain('data-testid="custom-line-editor"');
+    expect(out).toContain('data-testid="custom-item-badge"');
+    expect(out).toContain("Custom item");
+    expect(out).toContain('data-testid="line-thumb-custom"');
+    expect(out).toContain("Name (English)");
+    expect(out).toContain("Name (Arabic)");
+    expect(out).toContain('dir="rtl"');
+    expect(out).toContain('value="Gift card"');
+    expect(out).toContain('value="بطاقة هدية"');
+    expect(out).toContain('value="100.00"');
+    expect(out).toContain("Valid for one year");
+    expect(out).toContain("Remove Gift card · بطاقة هدية");
+    expect(out).toContain("Increase quantity of Gift card");
+  });
+
+  it("a custom line has no SKU, no variant change, no catalogue price and no price-override toggle of its own", () => {
+    const out = render(withCustom());
+    const customPart = out.slice(out.indexOf('data-testid="custom-line-editor"'), out.indexOf("Add a product"));
+    expect(customPart).not.toContain("Change variant");
+    expect(customPart).not.toContain("Catalogue price");
+    expect(customPart).not.toContain("Set the unit price by hand");
+    expect(customPart).not.toContain("SKU");
   });
 });

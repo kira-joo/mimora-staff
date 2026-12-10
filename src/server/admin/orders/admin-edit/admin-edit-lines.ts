@@ -7,7 +7,8 @@ import type { OrderLineSchema } from "../../../commerce/order.schema";
 import type { StockReservation } from "../../../engines/order-placement/reserve-stock";
 import { resolvePurchasability } from "../../../engines/purchasability/resolve-purchasability";
 import { editLineSnapshot } from "../edit-order/line-pricing";
-import type { DraftLine, StockMovementQuote } from "./admin-edit.types";
+import { isCustomLine } from "../../../commerce/is-custom-line";
+import type { DraftCustomLine, DraftLine, StockMovementQuote } from "./admin-edit.types";
 
 /** The catalog as the edit sees it: every variant (and product) the order has or the draft names, as they are right now. */
 export interface EditCatalog {
@@ -19,9 +20,12 @@ export interface EditCatalog {
 export interface PlannedLine {
   _id?: mongoose.Types.ObjectId;
   lineNumber: number;
-  variantId: mongoose.Types.ObjectId;
+  /** "CUSTOM": a staff-added item with no variant, product, SKU, image or cost — it never moves stock. */
+  kind?: "CUSTOM";
+  customName?: { ar?: string; en?: string };
+  variantId?: mongoose.Types.ObjectId;
   productId?: mongoose.Types.ObjectId;
-  sku: string;
+  sku?: string;
   productName: string;
   variantDescription: string;
   imageUrl?: string;
@@ -36,6 +40,35 @@ export interface PlannedLine {
 }
 
 const key = (id: unknown) => String(id).toLowerCase();
+
+const trimmed = (value: string | undefined) => value?.trim() || undefined;
+
+/** The variant ids a draft and the order it edits touch — catalog lines only; a custom line has no catalog entry. */
+export function catalogVariantIds(previous: OrderLineSchema[], draft: DraftLine[]): string[] {
+  return [
+    ...previous.filter((line) => !isCustomLine(line) && line.variantId).map((line) => String(line.variantId)),
+    ...draft.flatMap((line) => (line.kind === "CUSTOM" ? [] : [line.variantId])),
+  ];
+}
+
+/** A custom line's name in the order's locale, falling back to the other language. */
+function resolveCustomName(name: { ar?: string; en?: string }, locale: "ar" | "en"): string {
+  return trimmed(name[locale]) ?? trimmed(name[locale === "ar" ? "en" : "ar"]) ?? "";
+}
+
+function planCustomLine(entry: DraftCustomLine, original: OrderLineSchema | undefined, nextNumber: () => number, locale: "ar" | "en"): PlannedLine {
+  const customName = { ...(trimmed(entry.name.ar) ? { ar: trimmed(entry.name.ar) } : {}), ...(trimmed(entry.name.en) ? { en: trimmed(entry.name.en) } : {}) };
+  const productName = resolveCustomName(customName, locale);
+  if (!productName) throw new ConflictError("A custom item needs a name.");
+  const unitPrice = toMoney(entry.unitPrice);
+  const note = entry.note === undefined ? original?.note : trimmed(entry.note);
+  const description = entry.description === undefined ? original?.variantDescription ?? "" : entry.description.trim();
+  return {
+    ...(original ? { _id: original._id } : {}), lineNumber: original ? original.lineNumber : nextNumber(), kind: "CUSTOM", customName, productName,
+    variantDescription: description, quantity: entry.quantity, unitPrice, lineTotal: unitPrice.mul(entry.quantity), priceOverridden: true,
+    ...(note ? { note } : {}), resnapshotted: false,
+  };
+}
 
 /**
  * Turns the draft's complete line set into the order's new lines.
@@ -53,6 +86,7 @@ export function planLines(input: { previous: OrderLineSchema[]; draft: DraftLine
   const existing = new Map(previous.map((line) => [key(line._id), line]));
   const used = new Set<string>();
   let nextLineNumber = Math.max(0, ...previous.map((line) => line.lineNumber));
+  const nextNumber = () => ++nextLineNumber;
 
   return draft.map((entry) => {
     const original = entry.lineId ? existing.get(key(entry.lineId)) : undefined;
@@ -61,9 +95,14 @@ export function planLines(input: { previous: OrderLineSchema[]; draft: DraftLine
       if (used.has(key(entry.lineId))) throw new ConflictError("The same order line appears twice in the draft.");
       used.add(key(entry.lineId));
     }
+    if (entry.kind === "CUSTOM") {
+      if (original && !isCustomLine(original)) throw new ConflictError("A custom item cannot replace a catalog line. Remove the line and add the custom item instead.");
+      return planCustomLine(entry, original, nextNumber, locale);
+    }
+    if (original && isCustomLine(original)) throw new ConflictError("A catalog item cannot replace a custom item. Remove the line and add the product instead.");
     const variantKey = key(entry.variantId);
     const variant = catalog.variants.get(variantKey);
-    const sameVariant = original !== undefined && key(original.variantId) === variantKey;
+    const sameVariant = original !== undefined && original.variantId !== undefined && key(original.variantId) === variantKey;
     const provided = entry.unitPrice === undefined ? undefined : toMoney(entry.unitPrice);
     const note = entry.note === undefined ? original?.note : entry.note.trim() || undefined;
 
@@ -85,7 +124,7 @@ export function planLines(input: { previous: OrderLineSchema[]; draft: DraftLine
     const unitPrice = provided ?? variant.price;
     return {
       ...(original ? { _id: original._id } : {}),
-      lineNumber: original ? original.lineNumber : ++nextLineNumber,
+      lineNumber: original ? original.lineNumber : nextNumber(),
       variantId: snapshot.variantId, productId: snapshot.productId, sku: snapshot.sku, productName: snapshot.productName,
       variantDescription: snapshot.variantDescription, imageUrl: snapshot.imageUrl, unitCost: snapshot.unitCost,
       quantity: entry.quantity, unitPrice, lineTotal: unitPrice.mul(entry.quantity),
@@ -114,10 +153,12 @@ export function reconcileStock(input: { previous: OrderLineSchema[]; planned: Pl
   const { previous, planned, catalog } = input;
   const before = new Map<string, { quantity: number; sku: string; id: mongoose.Types.ObjectId }>();
   const after = new Map<string, { quantity: number; sku: string; id: mongoose.Types.ObjectId }>();
-  const add = (into: typeof before, line: { variantId: mongoose.Types.ObjectId; sku: string; quantity: number }) => {
+  const add = (into: typeof before, line: { variantId?: mongoose.Types.ObjectId; kind?: "CUSTOM"; sku?: string; quantity: number }) => {
+    // A custom line has no variant and never touches stock.
+    if (line.kind === "CUSTOM" || !line.variantId) return;
     const entry = into.get(key(line.variantId));
     if (entry) entry.quantity += line.quantity;
-    else into.set(key(line.variantId), { quantity: line.quantity, sku: line.sku, id: line.variantId });
+    else into.set(key(line.variantId), { quantity: line.quantity, sku: line.sku ?? "", id: line.variantId });
   };
   for (const line of previous) add(before, line);
   for (const line of planned) add(after, line);

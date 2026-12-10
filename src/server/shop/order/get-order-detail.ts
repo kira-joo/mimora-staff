@@ -2,6 +2,7 @@ import { readOrderLines } from "../../commerce/read-order-lines";
 import { SortOrder } from "@kira-joo/toolkit-common";
 import { fulfilmentSettingsRepository, paymentProofRepository, variantRepository } from "../../core/repositories";
 import { resolveMissingLineImages } from "../../admin/orders/resolve-line-products";
+import { isCustomLine } from "../../commerce/is-custom-line";
 import { canCustomerCancel } from "../../engines/order-state/order-state-machine";
 import { orderOwnerFilter, type OrderOwner } from "./order-access";
 import { buildPaymentView } from "./payment-view";
@@ -29,7 +30,7 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
   const { order, lines } = await readOrderLines(orderOwnerFilter(input, orderNumber));
 
   // Lines placed before productId was snapshotted: resolve it from their variant (one query, only when needed).
-  const unresolved = lines.filter((line) => !line.productId).map((line) => line.variantId.toString());
+  const unresolved = lines.filter((line) => !line.productId && !isCustomLine(line) && line.variantId).map((line) => line.variantId!.toString());
   const productIdByVariant = new Map<string, string>();
   if (unresolved.length > 0) {
     const variants = await variantRepository.findByIds(unresolved);
@@ -59,17 +60,19 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
     lines: lines.map((line) => ({
       orderLineId: line._id.toString(),
       lineNumber: line.lineNumber,
-      variantId: line.variantId.toString(),
+      // A custom item has no variant, product or SKU: the contract fields stay present but empty, and `kind` says why.
+      ...(isCustomLine(line) ? { kind: "CUSTOM" as const, ...(line.customName ? { customName: line.customName } : {}) } : {}),
+      variantId: line.variantId?.toString() ?? "",
       // Snapshotted since 2026-10-20; older lines resolve through their variant.
-      productId: line.productId?.toString() ?? productIdByVariant.get(line.variantId.toString()) ?? null,
-      sku: line.sku,
+      productId: line.productId?.toString() ?? (line.variantId ? productIdByVariant.get(line.variantId.toString()) : undefined) ?? null,
+      sku: line.sku ?? "",
       productName: line.productName,
       variantDescription: line.variantDescription,
       quantity: line.quantity,
       unitPrice: line.unitPrice,
       lineTotal: line.lineTotal,
       ...(line.note ? { note: line.note } : {}),
-      ...((line.imageUrl || lineImages.get(line.lineNumber)) ? { imageUrl: line.imageUrl || lineImages.get(line.lineNumber) } : {}),
+      ...((!isCustomLine(line) && (line.imageUrl || lineImages.get(line.lineNumber))) ? { imageUrl: line.imageUrl || lineImages.get(line.lineNumber) } : {}),
     })),
     subtotal: order.subtotal,
     discount: order.discount,

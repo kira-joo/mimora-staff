@@ -31,7 +31,7 @@ export async function getReturnDetailAdmin(returnId: string) {
       return {
         returnLineId: line._id.toString(),
         orderLineId: line.orderLineId.toString(),
-        variantId: orderLine?.variantId.toString() ?? "",
+        variantId: orderLine?.variantId?.toString() ?? "",
         sku: orderLine?.sku ?? "",
         productName: orderLine?.productName ?? "",
         variantDescription: orderLine?.variantDescription ?? "",

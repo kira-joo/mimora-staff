@@ -20,10 +20,17 @@ export const MAX_GIFT_MESSAGE = 1000;
 export const MAX_ORDER_NOTES = 500;
 export const MAX_REASON = 500;
 export const MAX_DISCOUNT_REASON = 200;
+export const MAX_CUSTOM_NAME = 200;
+export const MAX_CUSTOM_DESCRIPTION = 500;
 
 export interface EditorLine {
   /** Stable React key — the line's id when it has one, else generated. */
   key: string;
+  /** A catalogue line, or a staff-typed custom item (no variant, SKU, image or catalogue price; it never moves stock). */
+  kind: "CATALOG" | "CUSTOM";
+  /** A custom item's own name, per language — either may be empty, not both. `productName` stays empty for a custom line. */
+  nameEn: string;
+  nameAr: string;
   /** Present for a line that already exists on the order. */
   lineId?: string;
   variantId: string;
@@ -45,6 +52,16 @@ export interface EditorLine {
   /** Staff set the price by hand: `unitPrice` is sent. Off: the server prices the line. */
   priceOverride: boolean;
   unitPrice: string;
+  note: string;
+}
+
+/** What the "Add custom item" form holds: text, validated by `validateCustomItem`, turned into a line by `addCustomLine`. */
+export interface CustomItemInput {
+  nameEn: string;
+  nameAr: string;
+  unitPrice: string;
+  quantity: string;
+  description: string;
   note: string;
 }
 
@@ -110,11 +127,21 @@ export function editorDraftFromEditable(editable: AdminEditableOrder): EditorDra
   const { draft, current } = editable;
   const lines: EditorLine[] = draft.lines.map((line, index) => {
     const snap = snapshotLineFor(current, line.lineId, index);
+    if (line.kind === "CUSTOM") {
+      return {
+        key: line.lineId ?? generateKey(), kind: "CUSTOM", lineId: line.lineId, variantId: "", nameEn: line.name.en ?? "", nameAr: line.name.ar ?? "",
+        productName: snap?.productName ?? "", variantDescription: line.description ?? snap?.variantDescription ?? "", sku: "", quantity: String(line.quantity),
+        orderUnitPrice: snap?.unitPrice, wasOverridden: true, priceOverride: true, unitPrice: line.unitPrice, note: line.note ?? snap?.note ?? "",
+      } satisfies EditorLine;
+    }
     // A line already priced by hand stays an override, whether or not the server's draft spells its price out: omitting it
     // here would otherwise read as "hand the price back to the catalogue" on an untouched order.
     const overridden = line.unitPrice !== undefined || snap?.priceOverridden === true;
     return {
       key: line.lineId ?? generateKey(),
+      kind: "CATALOG" as const,
+      nameEn: "",
+      nameAr: "",
       lineId: line.lineId,
       variantId: line.variantId,
       originalVariantId: line.lineId ? line.variantId : undefined,
@@ -235,6 +262,9 @@ export function addCatalogLine(draft: EditorDraft, choice: CatalogVariantChoice)
   }
   const line: EditorLine = {
     key: generateKey(),
+    kind: "CATALOG",
+    nameEn: "",
+    nameAr: "",
     variantId: choice.variantId,
     productId: choice.productId,
     productName: choice.productName ?? "",
@@ -251,8 +281,62 @@ export function addCatalogLine(draft: EditorDraft, choice: CatalogVariantChoice)
   return { ...draft, lines: [...draft.lines, line] };
 }
 
-/** A line staff changed the variant of, or one that does not exist on the order yet. */
-export const isVariantChanged = (line: EditorLine): boolean => line.lineId !== undefined && line.originalVariantId !== line.variantId;
+/** A line staff changed the variant of, or one that does not exist on the order yet. A custom item has no variant. */
+export const isVariantChanged = (line: EditorLine): boolean => line.kind === "CATALOG" && line.lineId !== undefined && line.originalVariantId !== line.variantId;
+
+export const isCustomLine = (line: Pick<EditorLine, "kind">): boolean => line.kind === "CUSTOM";
+
+/** The name staff see for a custom item: English first, then Arabic; both when both exist (staff search and read either). */
+export const customLineLabel = (line: Pick<EditorLine, "nameEn" | "nameAr">): string => [line.nameEn.trim(), line.nameAr.trim()].filter(Boolean).join(" · ");
+
+/* ---------------------------------------------------------------------------------- custom items */
+
+export const EMPTY_CUSTOM_ITEM: CustomItemInput = { nameEn: "", nameAr: "", unitPrice: "", quantity: "1", description: "", note: "" };
+
+/** Add a custom item. Several custom items are never merged: two lines with the same name stay two lines. */
+export function addCustomLine(draft: EditorDraft, input: CustomItemInput): EditorDraft {
+  const line: EditorLine = {
+    key: generateKey(),
+    kind: "CUSTOM",
+    nameEn: input.nameEn.trim(),
+    nameAr: input.nameAr.trim(),
+    variantId: "",
+    productName: "",
+    variantDescription: input.description.trim(),
+    sku: "",
+    quantity: input.quantity.trim(),
+    wasOverridden: true,
+    priceOverride: true,
+    unitPrice: input.unitPrice.trim(),
+    note: input.note.trim(),
+  };
+  return { ...draft, lines: [...draft.lines, line] };
+}
+
+export function setCustomName(draft: EditorDraft, key: string, language: "en" | "ar", value: string): EditorDraft {
+  return updateLine(draft, key, (line) => (language === "en" ? { ...line, nameEn: value } : { ...line, nameAr: value }));
+}
+
+export function setCustomDescription(draft: EditorDraft, key: string, description: string): EditorDraft {
+  return updateLine(draft, key, (line) => ({ ...line, variantDescription: description }));
+}
+
+const customFieldErrors = (item: { nameEn: string; nameAr: string; unitPrice: string; quantity: string; description: string; note: string }, prefix: string): FieldErrors => {
+  const errors: FieldErrors = {};
+  const en = item.nameEn.trim();
+  const ar = item.nameAr.trim();
+  if (!en && !ar) errors[`${prefix}name`] = "Enter a name in English, Arabic, or both.";
+  else if (en.length > MAX_CUSTOM_NAME || ar.length > MAX_CUSTOM_NAME) errors[`${prefix}name`] = `At most ${MAX_CUSTOM_NAME} characters per name.`;
+  if (!isMoneyString(item.unitPrice)) errors[`${prefix}unitPrice`] = "Enter an amount such as 100.00.";
+  const quantity = Number(item.quantity);
+  if (item.quantity.trim() === "" || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) errors[`${prefix}quantity`] = `Enter a whole number from 1 to ${MAX_QUANTITY}.`;
+  if (item.description.length > MAX_CUSTOM_DESCRIPTION) errors[`${prefix}description`] = `At most ${MAX_CUSTOM_DESCRIPTION} characters.`;
+  if (item.note.length > MAX_NOTE) errors[`${prefix}note`] = `At most ${MAX_NOTE} characters.`;
+  return errors;
+};
+
+/** Field errors for the add form: keys are `name`, `unitPrice`, `quantity`, `description`, `note`. Empty means it can be added. */
+export const validateCustomItem = (input: CustomItemInput): FieldErrors => customFieldErrors(input, "");
 
 /* ------------------------------------------------------------------------------ discount & gift wrap */
 
@@ -283,6 +367,19 @@ function quantityOf(line: EditorLine): number {
 }
 
 function lineToRequest(line: EditorLine): DraftLine {
+  if (line.kind === "CUSTOM") {
+    const en = optional(line.nameEn);
+    const ar = optional(line.nameAr);
+    return {
+      kind: "CUSTOM",
+      ...(line.lineId ? { lineId: line.lineId } : {}),
+      name: { ...(en ? { en } : {}), ...(ar ? { ar } : {}) },
+      unitPrice: text(line.unitPrice),
+      quantity: quantityOf(line),
+      description: text(line.variantDescription),
+      note: text(line.note),
+    };
+  }
   const unitPrice = line.priceOverride
     ? text(line.unitPrice)
     : line.wasOverridden && line.catalogUnitPrice !== undefined && !isVariantChanged(line)
@@ -356,6 +453,10 @@ export function validateDraft(draft: EditorDraft, options: Pick<EditorOptions, "
   if (draft.lines.length === 0) errors.lines = "An order needs at least one item.";
   if (draft.lines.length > MAX_LINES) errors.lines = `An order can have at most ${MAX_LINES} items.`;
   draft.lines.forEach((line, index) => {
+    if (line.kind === "CUSTOM") {
+      Object.assign(errors, customFieldErrors({ ...line, description: line.variantDescription }, `lines.${index}.`));
+      return;
+    }
     const quantity = quantityOf(line);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) errors[`lines.${index}.quantity`] = `Enter a whole number from 1 to ${MAX_QUANTITY}.`;
     if (line.priceOverride && !isMoneyString(line.unitPrice)) errors[`lines.${index}.unitPrice`] = "Enter an amount such as 120.00.";

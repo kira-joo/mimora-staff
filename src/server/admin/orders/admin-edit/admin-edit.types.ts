@@ -4,8 +4,10 @@ import type { OrderStatus } from "../../../engines/order-state/order-state.types
  * The wire types of the Admin Order Editor (`/api/admin/orders/:id/admin-edit`). Money is always a decimal string
  * ("123.00"). The shapes are the contract the Staff console is built against — change them only together with it.
  */
-export interface DraftLine {
-  /** The existing order line's id; omitted for a line the edit adds. */
+export interface DraftCatalogLine {
+  /** Absent means a catalog line (backward compatible with the first editor wire). */
+  kind?: "CATALOG";
+  /** The existing order line's id; omitted for a line the edit adds. It must refer to a catalog line. */
   lineId?: string;
   variantId: string;
   quantity: number;
@@ -14,6 +16,25 @@ export interface DraftLine {
   /** Omitted keeps the line's note, "" clears it. */
   note?: string;
 }
+
+/** A staff-added item that is not a catalog product. No variant, SKU, image or cost; it never moves stock. */
+export interface DraftCustomLine {
+  kind: "CUSTOM";
+  /** The existing custom line's id; omitted for a line the edit adds. It must refer to a custom line of this order. */
+  lineId?: string;
+  /** At least one of ar/en is non-blank (each at most 200 characters). */
+  name: { ar?: string; en?: string };
+  /** Required; "0.00" is allowed. */
+  unitPrice: string;
+  /** 1..999. */
+  quantity: number;
+  /** At most 500 characters. Omitted keeps the stored description of an existing line, "" clears it. */
+  description?: string;
+  /** At most 500 characters. Omitted keeps the line's note, "" clears it. */
+  note?: string;
+}
+
+export type DraftLine = DraftCatalogLine | DraftCustomLine;
 
 export interface DraftAddress {
   recipientName: string;
@@ -52,9 +73,13 @@ export interface AdminOrderDraft {
 
 export interface SnapshotLine {
   lineId?: string;
-  variantId: string;
+  /** "CUSTOM" for a staff-added item: then `variantId`, `sku`, `productId`, `imageUrl` and `catalogUnitPrice` are absent. */
+  kind: "CATALOG" | "CUSTOM";
+  /** A custom line's name per language, as staff typed it (`productName` is the one resolved in the order's locale). */
+  customName?: { ar?: string; en?: string };
+  variantId?: string;
   productId?: string;
-  sku: string;
+  sku?: string;
   productName: string;
   variantDescription: string;
   imageUrl?: string;

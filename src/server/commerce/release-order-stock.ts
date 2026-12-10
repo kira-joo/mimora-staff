@@ -1,6 +1,7 @@
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
 import mongoose from "mongoose";
 import { orderLineRepository, variantRepository } from "../core/repositories";
+import { isCustomLine } from "./is-custom-line";
 import { aggregateReservations, releaseStock } from "../engines/order-placement/reserve-stock";
 import { maintainProductListingRollup } from "../catalog/rollups/maintain-product-listing";
 
@@ -16,7 +17,8 @@ import { maintainProductListingRollup } from "../catalog/rollups/maintain-produc
  * whether the transition releases stock (`releasesStock`); this only does it.
  */
 export async function releaseOrderStock(orderId: mongoose.Types.ObjectId, context: { actorId?: mongoose.Types.ObjectId; at: Date }): Promise<void> {
-  const lines = await orderLineRepository.findAll({ where: { orderId } });
+  // A custom item never reserved stock, so it has none to give back (and no variant to look up).
+  const lines = (await orderLineRepository.findAll({ where: { orderId } })).filter((line): line is typeof line & { variantId: mongoose.Types.ObjectId } => !isCustomLine(line) && line.variantId !== undefined);
   const variants = await variantRepository.findByIds(lines.map((line) => line.variantId.toString()));
   const variantById = new Map(variants.map((variant) => [variant._id.toString(), variant]));
 

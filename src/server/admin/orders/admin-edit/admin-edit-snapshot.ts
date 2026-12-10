@@ -1,16 +1,18 @@
 import { ZERO, type Money } from "@kira-joo/toolkit-common";
 import type { OrderLineSchema, OrderSchema } from "../../../commerce/order.schema";
 import type { WithTimestamps } from "../../../core/with-timestamps";
+import { isCustomLine } from "../../../commerce/is-custom-line";
 import { paymentSummary } from "../../../engines/payment-policy/payment-policy";
 import { amount, hash } from "../edit-order/edit-order-shared";
 import type { GiftWrapCharge } from "./admin-edit-gift-wrap";
 import { giftWrapCharge } from "./admin-edit-gift-wrap";
-import type { AdminOrderDraft, DiscountSource, OrderSnapshot, PaymentPicture, SnapshotLine } from "./admin-edit.types";
+import type { AdminOrderDraft, DraftLine, DiscountSource, OrderSnapshot, PaymentPicture, SnapshotLine } from "./admin-edit.types";
 
 /** Everything the editor can change, in one place, whether it describes the order as it is or as the edit would leave it. */
 export interface EditState {
   lines: Array<{
-    lineId?: string; variantId: string; productId?: string; sku: string; productName: string; variantDescription: string; imageUrl?: string;
+    lineId?: string; kind: "CATALOG" | "CUSTOM"; customName?: { ar?: string; en?: string };
+    variantId?: string; productId?: string; sku?: string; productName: string; variantDescription: string; imageUrl?: string;
     quantity: number; unitPrice: Money; priceOverridden: boolean; lineDiscount: Money; lineTotal: Money; note?: string;
   }>;
   subtotal: Money;
@@ -43,7 +45,8 @@ export function stateOfOrder(order: OrderSchema, lines: OrderLineSchema[], extra
   const { fee, ...fulfilment } = order.fulfilment;
   return {
     lines: lines.map((line) => ({
-      lineId: String(line._id), variantId: String(line.variantId), productId: line.productId ? String(line.productId) : undefined, sku: line.sku,
+      lineId: String(line._id), kind: isCustomLine(line) ? "CUSTOM" : "CATALOG", customName: isCustomLine(line) ? line.customName : undefined,
+      variantId: line.variantId ? String(line.variantId) : undefined, productId: line.productId ? String(line.productId) : undefined, sku: line.sku,
       productName: line.productName, variantDescription: line.variantDescription, imageUrl: line.imageUrl, quantity: line.quantity, unitPrice: line.unitPrice,
       priceOverridden: line.priceOverridden ?? false, lineDiscount: line.lineDiscount ?? ZERO, lineTotal: line.lineTotal, note: line.note,
     })),
@@ -60,9 +63,9 @@ const compact = <T extends object>(value: T): T => Object.fromEntries(Object.ent
 export function snapshotOf(state: EditState, catalogPrice: (variantId: string) => Money | undefined): OrderSnapshot {
   const { fulfilment } = state;
   const lines: SnapshotLine[] = state.lines.map((line) => {
-    const catalog = catalogPrice(line.variantId);
+    const catalog = line.kind === "CUSTOM" || !line.variantId ? undefined : catalogPrice(line.variantId);
     return compact({
-      lineId: line.lineId, variantId: line.variantId, productId: line.productId, sku: line.sku, productName: line.productName, variantDescription: line.variantDescription,
+      lineId: line.lineId, kind: line.kind, customName: line.customName, variantId: line.variantId, productId: line.productId, sku: line.sku, productName: line.productName, variantDescription: line.variantDescription,
       imageUrl: line.imageUrl, quantity: line.quantity, unitPrice: money(line.unitPrice), catalogUnitPrice: catalog ? money(catalog) : undefined,
       priceOverridden: line.priceOverridden, lineDiscount: money(line.lineDiscount), lineTotal: money(line.lineTotal), note: line.note,
     });
@@ -89,10 +92,15 @@ export function snapshotOf(state: EditState, catalogPrice: (variantId: string) =
 export function draftOf(state: EditState, shippingFeeEngine: { override: boolean; fee: Money }): AdminOrderDraft {
   const { fulfilment } = state;
   return {
-    lines: state.lines.map((line) => compact({
-      lineId: line.lineId, variantId: line.variantId, quantity: line.quantity,
-      unitPrice: line.priceOverridden ? money(line.unitPrice) : undefined, note: line.note,
-    })),
+    lines: state.lines.map((line): DraftLine => line.kind === "CUSTOM"
+      ? compact({
+        kind: "CUSTOM" as const, lineId: line.lineId, name: line.customName ?? { en: line.productName }, unitPrice: money(line.unitPrice), quantity: line.quantity,
+        description: line.variantDescription || undefined, note: line.note,
+      })
+      : compact({
+        lineId: line.lineId, variantId: line.variantId!, quantity: line.quantity,
+        unitPrice: line.priceOverridden ? money(line.unitPrice) : undefined, note: line.note,
+      })),
     contact: compact({ name: state.guestName, phone: state.guestPhone, email: state.guestEmail }),
     fulfilment: compact({
       mode: fulfilment.mode,
@@ -133,6 +141,7 @@ export function revisionOf(order: OrderSchema, lines: OrderLineSchema[]): string
     order.giftWrap ? [order.giftWrap.fee.toFixed(2), order.giftWrap.quantity ?? null, order.giftWrap.unitFee?.toFixed(2) ?? null] : null,
     order.appliedPromotion ? String(order.appliedPromotion.promotionId) : null, order.manualDiscount ? order.manualDiscount.amount.toFixed(2) : null,
     { ...fulfilment, zoneId: fulfilment.zoneId ? String(fulfilment.zoneId) : null },
-    lines.map((line) => [String(line._id), String(line.variantId), line.sku, line.quantity, line.unitPrice.toFixed(2), line.note ?? null, line.priceOverridden ?? false]),
+    lines.map((line) => [String(line._id), String(line.variantId), line.sku, line.quantity, line.unitPrice.toFixed(2), line.note ?? null, line.priceOverridden ?? false,
+      ...(isCustomLine(line) ? [line.kind, line.productName, line.customName?.ar ?? null, line.customName?.en ?? null, line.variantDescription] : [])]),
   ]);
 }

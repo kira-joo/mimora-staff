@@ -1,3 +1,4 @@
+import { isCustomLine } from "../../commerce/is-custom-line";
 import { ConflictError, NotFoundError } from "@kira-joo/backend-toolkit-core";
 import { withTransaction } from "@kira-joo/backend-toolkit-mongoose";
 import mongoose from "mongoose";
@@ -79,6 +80,8 @@ export async function receiveReturn(input: ReceiveReturnInput) {
           throw new NotFoundError(`Order line ${returnLine.orderLineId} no longer exists`);
         }
 
+        // A custom item can never be returned (the request refuses it), and has no stock to restock.
+        if (isCustomLine(orderLine) || !orderLine.variantId) throw new ConflictError("A custom item has no stock to restock.");
         await applyStockMovement({
           variantId: orderLine.variantId,
           delta: returnLine.quantity,

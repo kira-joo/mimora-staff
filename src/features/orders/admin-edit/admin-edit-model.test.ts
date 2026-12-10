@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  addCatalogLine, changeLineVariant, editorDraftFromEditable, isDirty, reasonOf, removeLine, setDiscountKind, setGiftWrapEnabled, setLineNote, setLinePrice,
+  addCatalogLine, addCustomLine, changeLineVariant, customLineLabel, isVariantChanged, setCustomDescription, setCustomName, validateCustomItem, EMPTY_CUSTOM_ITEM, editorDraftFromEditable, isDirty, reasonOf, removeLine, setDiscountKind, setGiftWrapEnabled, setLineNote, setLinePrice,
   setLinePriceOverride, setLineQuantity, setMode, setZone, stepLineQuantity, toRequestDraft, validateDraft, type CatalogVariantChoice, type EditorDraft,
 } from "./admin-edit-model";
-import { editable, line, snapshot } from "./admin-edit-fixtures";
+import { customLine, editable, line, snapshot } from "./admin-edit-fixtures";
 
 const order = editable();
 const start = () => editorDraftFromEditable(order);
@@ -265,5 +265,99 @@ describe("contact, messages, reason", () => {
     expect(reasonOf(start())).toBeUndefined();
     expect(JSON.stringify(send(draft))).not.toContain("customer called");
     expect(isDirty(start(), draft, order.options)).toBe(true);
+  });
+});
+
+describe("custom items", () => {
+  const input = { ...EMPTY_CUSTOM_ITEM, nameEn: " Gift card ", nameAr: "بطاقة هدية", unitPrice: "100.00", quantity: "2", description: "One year", note: "wrap it" };
+  const withCustom = () => addCustomLine(start(), input);
+
+  it("adds a custom line with no variant, sku, image or catalogue price, and never merges two of the same name", () => {
+    const draft = addCustomLine(withCustom(), input);
+    const added = draft.lines.filter((l) => l.kind === "CUSTOM");
+    expect(added).toHaveLength(2);
+    expect(added[0]).toMatchObject({ nameEn: "Gift card", nameAr: "بطاقة هدية", variantId: "", sku: "", quantity: "2", unitPrice: "100.00", variantDescription: "One year", note: "wrap it", priceOverride: true });
+    expect(added[0].imageUrl).toBeUndefined();
+    expect(added[0].catalogUnitPrice).toBeUndefined();
+    expect(added[0].key).not.toBe(added[1].key);
+    expect(customLineLabel(added[0])).toBe("Gift card · بطاقة هدية");
+    expect(isVariantChanged(added[0])).toBe(false);
+  });
+
+  it("sends a custom line as kind CUSTOM with only the filled names, a decimal-string price and no variantId", () => {
+    const wire = send(addCustomLine(start(), { ...input, nameEn: "", description: "" })).lines[2];
+    expect(wire).toEqual({ kind: "CUSTOM", name: { ar: "بطاقة هدية" }, unitPrice: "100.00", quantity: 2, description: "", note: "wrap it" });
+    expect("variantId" in wire).toBe(false);
+  });
+
+  it("marks the draft dirty, and removing the line brings it back to clean", () => {
+    const draft = withCustom();
+    expect(isDirty(start(), draft, order.options)).toBe(true);
+    const key = draft.lines[2].key;
+    expect(isDirty(start(), removeLine(draft, key), order.options)).toBe(false);
+  });
+
+  it("edits name, price, quantity, description and note of a custom line", () => {
+    let draft = withCustom();
+    const key = draft.lines[2].key;
+    draft = setCustomName(draft, key, "en", "Voucher");
+    draft = setCustomName(draft, key, "ar", "");
+    draft = setLinePrice(draft, key, "75.50");
+    draft = setLineQuantity(draft, key, "3");
+    draft = stepLineQuantity(draft, key, 1);
+    draft = setCustomDescription(draft, key, "Desc");
+    draft = setLineNote(draft, key, "n");
+    expect(send(draft).lines[2]).toEqual({ kind: "CUSTOM", name: { en: "Voucher" }, unitPrice: "75.50", quantity: 4, description: "Desc", note: "n" });
+  });
+
+  it("round-trips: reopening the editor on a saved custom line reads its name, price, quantity, description and note back, untouched = not dirty", () => {
+    const o = editable({
+      current: snapshot({ lines: [line(), customLine({ note: "wrap" })] }),
+      draft: {
+        ...editable().draft,
+        lines: [
+          { lineId: "line-1", variantId: "var-1", quantity: 2, note: "" },
+          { kind: "CUSTOM", lineId: "line-custom", name: { en: "Gift card", ar: "بطاقة هدية" }, unitPrice: "100.00", quantity: 1, description: "Valid for one year", note: "wrap" },
+        ],
+      },
+    });
+    const draft = editorDraftFromEditable(o);
+    expect(draft.lines[1]).toMatchObject({ kind: "CUSTOM", lineId: "line-custom", key: "line-custom", nameEn: "Gift card", nameAr: "بطاقة هدية", unitPrice: "100.00", quantity: "1", variantDescription: "Valid for one year", note: "wrap", orderUnitPrice: "100.00" });
+    expect(isVariantChanged(draft.lines[1])).toBe(false);
+    expect(isDirty(editorDraftFromEditable(o), draft, o.options)).toBe(false);
+    expect(toRequestDraft(draft, o.options).lines[1]).toEqual(o.draft.lines[1]);
+  });
+
+  describe("validation", () => {
+    it("accepts a valid item and a 0.00 price", () => {
+      expect(validateCustomItem(input)).toEqual({});
+      expect(validateCustomItem({ ...input, unitPrice: "0.00" })).toEqual({});
+    });
+    it("needs at least one name, in either language", () => {
+      expect(validateCustomItem({ ...input, nameEn: " ", nameAr: "" }).name).toBeDefined();
+      expect(validateCustomItem({ ...input, nameEn: "", nameAr: "اسم" })).toEqual({});
+      expect(validateCustomItem({ ...input, nameEn: "x".repeat(201) }).name).toMatch(/200/);
+    });
+    it("rejects bad prices: three decimals, negative, text, empty", () => {
+      for (const unitPrice of ["1.234", "-5", "abc", "", "1e3"]) expect(validateCustomItem({ ...input, unitPrice }).unitPrice).toBeDefined();
+    });
+    it("rejects quantity 0, 1000, fractions and empty", () => {
+      for (const quantity of ["0", "1000", "1.5", ""]) expect(validateCustomItem({ ...input, quantity }).quantity).toBeDefined();
+      expect(validateCustomItem({ ...input, quantity: "999" })).toEqual({});
+    });
+    it("caps description and note at 500", () => {
+      expect(validateCustomItem({ ...input, description: "x".repeat(501) }).description).toBeDefined();
+      expect(validateCustomItem({ ...input, note: "x".repeat(501) }).note).toBeDefined();
+    });
+    it("validates custom lines inside the draft by path, and never asks for a catalogue price or variant", () => {
+      let draft = withCustom();
+      const key = draft.lines[2].key;
+      expect(validateDraft(draft, order.options)).toEqual({});
+      draft = setCustomName(setCustomName(draft, key, "en", ""), key, "ar", "");
+      draft = setLinePrice(draft, key, "1.234");
+      draft = setLineQuantity(draft, key, "0");
+      const errors = validateDraft(draft, order.options);
+      expect(Object.keys(errors).sort()).toEqual(["lines.2.name", "lines.2.quantity", "lines.2.unitPrice"]);
+    });
   });
 });

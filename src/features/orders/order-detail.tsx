@@ -91,11 +91,20 @@ export function OrderRecord({ order, onChanged }: { order: OrderDetail; onChange
                         <OrderLineItem line={line} />
                         <LineNote note={line.note} />
                       </td>
-                      <td className="st-figure whitespace-nowrap py-2.5 pe-3">{line.sku}</td>
+                      <td className="st-figure whitespace-nowrap py-2.5 pe-3">
+                        {line.kind === "CUSTOM" ? (
+                          <>
+                            <span aria-hidden="true">—</span>
+                            <span className="sr-only">No SKU (custom item)</span>
+                          </>
+                        ) : (
+                          line.sku
+                        )}
+                      </td>
                       <td className="st-figure py-2.5 pe-3 text-end">{line.quantity}</td>
                       <td className="st-figure py-2.5 pe-3 text-end">
                         {format.money(line.unitPrice)}
-                        <PriceSetByStaff line={line} />
+                        {line.kind === "CUSTOM" ? null : <PriceSetByStaff line={line} />}
                       </td>
                       <td className="st-figure py-2.5 text-end">{format.money(line.lineTotal)}</td>
                     </tr>

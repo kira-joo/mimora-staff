@@ -9,6 +9,7 @@ import {
   returnLineRepository,
   returnRepository,
 } from "../../core/repositories";
+import { isCustomLine } from "../../commerce/is-custom-line";
 import { appendOrderTimelineEntry } from "../../commerce/order-timeline";
 import { allocateReturnNumber } from "../../engines/return-number/allocate-return-number";
 import { checkReturnEligibility, findDeliveredAt, validateReturnQuantities } from "../../engines/returns/return-eligibility";
@@ -97,7 +98,11 @@ export async function requestReturn(input: RequestReturnInput): Promise<ReturnLi
     alreadyReturnedByLine.set(key, (alreadyReturnedByLine.get(key) ?? 0) + returnLine.quantity);
   }
 
-  const orderLineStates: OrderLineReturnState[] = orderLines.map((orderLine) => ({
+  // A custom item (a staff-added charge, not a product) is not returnable.
+  const customLineIds = new Set(orderLines.filter(isCustomLine).map((orderLine) => orderLine._id.toString()));
+  if (lines.some((line) => customLineIds.has(line.orderLineId))) throw new ConflictError("A custom item cannot be returned.");
+
+  const orderLineStates: OrderLineReturnState[] = orderLines.filter((orderLine) => !isCustomLine(orderLine)).map((orderLine) => ({
     orderLineId: orderLine._id.toString(),
     orderedQuantity: orderLine.quantity,
     alreadyReturnedQuantity: alreadyReturnedByLine.get(orderLine._id.toString()) ?? 0,

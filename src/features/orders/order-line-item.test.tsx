@@ -27,4 +27,19 @@ describe("OrderLineItem", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain("قميص كتان Linen");
   });
+
+  it("a custom item gets the badge and a neutral placeholder, never a link or an image, and keeps a long mixed Arabic name", () => {
+    const html = render({ kind: "CUSTOM", productName: "بطاقة هدية مخصصة طويلة جداً Gift card for a very long occasion", variantDescription: "صالحة لمدة عام" });
+    expect(html).toContain('data-testid="custom-item-badge"');
+    expect(html).toContain("Custom item");
+    expect(html).toContain('data-testid="line-thumb-custom"');
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain('dir="auto"');
+    expect(html).toContain("بطاقة هدية مخصصة طويلة جداً");
+  });
+
+  it("a custom item never links even if a product id were present", () => {
+    expect(render({ kind: "CUSTOM", productId: "p1", productName: "X", variantDescription: "" })).not.toContain("<a ");
+  });
 });

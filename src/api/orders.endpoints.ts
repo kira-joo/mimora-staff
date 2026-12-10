@@ -44,12 +44,18 @@ export interface ListOrdersQuery {
 
 export interface OrderLine {
   lineNumber: number;
-  variantId: string;
+  /** Absent for a custom item. */
+  variantId?: string;
+  /** "CUSTOM" for a staff-added item that is not a catalogue product; absent for every catalogue line. */
+  kind?: "CUSTOM";
+  /** A custom item's own name, as typed (either language may be missing); `productName` is the one resolved for display. */
+  customName?: { ar?: string; en?: string };
   /** Present only while the product still exists (resolved at read time, not part of the order snapshot). */
   productId?: string;
   /** The product's primary image today; absent when it has none or the product is gone. */
   imageUrl?: string;
-  sku: string;
+  /** Absent for a custom item. */
+  sku?: string;
   /** Snapshotted at purchase in the shopper's language — a single string, not a localized pair. */
   productName: string;
   variantDescription: string;
@@ -287,7 +293,7 @@ export interface InvoiceDocument {
     address?: { recipientName: string; phone: string; addressLine1: string; addressLine2?: string; city: string; governorate: string; postalCode?: string };
     pickupLocation?: { name: string; address: string; phone: string };
   };
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; unitPrice: string; discount: string; lineTotal: string; imageUrl?: string; note?: string }>;
+  lines: Array<{ lineNumber: number; kind?: "CUSTOM"; customName?: { ar?: string; en?: string }; sku?: string; productName: string; variantDescription: string; quantity: number; unitPrice: string; discount: string; lineTotal: string; imageUrl?: string; note?: string }>;
   subtotal: string;
   discount: string;
   promotionCode?: string;
@@ -319,7 +325,7 @@ export interface PackingSlipDocument {
   dispatchBy?: string;
   promisedWindow?: { from: string; to: string };
   paymentMethod: string;
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; note?: string; imageUrl?: string }>;
+  lines: Array<{ lineNumber: number; kind?: "CUSTOM"; customName?: { ar?: string; en?: string }; sku?: string; productName: string; variantDescription: string; quantity: number; note?: string; imageUrl?: string }>;
   totalUnits: number;
   notes?: string;
   giftWrap?: boolean;
@@ -337,7 +343,7 @@ export const getPackingSlipEndpoint: Endpoint<{ params: { id: string }; returnTy
 export interface PickingListDocument {
   orderCount: number;
   totalUnits: number;
-  items: Array<{ sku: string; productName: string; variantDescription: string; quantity: number; orders: Array<{ orderNumber: string; quantity: number }> }>;
+  items: Array<{ kind?: "CUSTOM"; sku: string; productName: string; variantDescription: string; quantity: number; orders: Array<{ orderNumber: string; quantity: number }> }>;
   orders: Array<{ orderNumber: string; mode: FulfilmentMode; units: number }>;
   skipped: Array<{ orderNumber: string; reason: "CANCELLED" }>;
   missing: string[];

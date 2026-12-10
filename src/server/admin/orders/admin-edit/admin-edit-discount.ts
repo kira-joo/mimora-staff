@@ -42,6 +42,8 @@ const NO_DISCOUNT: Omit<DiscountPlan, "warnings"> = { source: { kind: "NONE" }, 
 
 const evaluationLines = (planned: PlannedLine[], catalog: EditCatalog): PromotionContext["lines"] =>
   planned.map((line) => {
+    // A custom item is in the subtotal but matches no product, category, collection or variant scope — and is never looked up.
+    if (line.kind === "CUSTOM" || !line.variantId) return { productId: "", variantId: "", categoryId: "", collectionIds: [], lineTotal: line.lineTotal };
     const variant = catalog.variants.get(String(line.variantId).toLowerCase());
     const product = variant && catalog.products.get(String(variant.productId).toLowerCase());
     return {

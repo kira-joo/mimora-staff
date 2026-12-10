@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { diffLines, diffSnapshots, discountSourceLabel } from "./admin-edit-diff";
-import { line, snapshot } from "./admin-edit-fixtures";
+import { customLine, line, snapshot } from "./admin-edit-fixtures";
 
 describe("diffing the server's before/after snapshots", () => {
   it("reports nothing when nothing differs", () => {
@@ -40,5 +40,20 @@ describe("diffing the server's before/after snapshots", () => {
     expect(discountSourceLabel({ kind: "PROMOTION", code: "SUMMER10" })).toBe("Promotion SUMMER10");
     expect(discountSourceLabel({ kind: "MANUAL", reason: "price match" })).toBe("Manual discount — price match");
     expect(discountSourceLabel({ kind: "MANUAL" })).toBe("Manual discount");
+  });
+
+  it("a new custom item is an add, a dropped one a remove", () => {
+    expect(diffLines([line()], [line(), customLine({ lineId: undefined })]).map((c) => c.type)).toEqual(["added"]);
+    expect(diffLines([line(), customLine()], [line()]).map((c) => c.type)).toEqual(["removed"]);
+  });
+
+  it("an edited custom item reports name, description, quantity, price and note — never a variant", () => {
+    const after = customLine({ customName: { en: "Voucher", ar: "بطاقة هدية" }, productName: "Voucher", variantDescription: "Two years", quantity: 3, unitPrice: "90.00", note: "x" });
+    const [change] = diffLines([customLine()], [after]);
+    expect(change.type === "changed" && change.fields).toEqual(["name", "description", "quantity", "price", "note"]);
+  });
+
+  it("an unchanged custom item is no change", () => {
+    expect(diffLines([customLine()], [customLine()])).toEqual([]);
   });
 });

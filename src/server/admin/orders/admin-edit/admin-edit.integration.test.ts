@@ -18,6 +18,7 @@ import { getInvoiceByOrderId } from "../../../invoices/get-invoice";
 import { getOrderDetailAdmin } from "../get-order-detail";
 import { getGuestOrderLink } from "../get-guest-order-link";
 import { getPackingSlip } from "../get-fulfilment-documents";
+import type { DraftCatalogLine, DraftLine } from "./admin-edit.types";
 import { getAdminEditableOrder, previewAdminOrderEdit, saveAdminOrderEdit } from "./admin-edit";
 import { editOrder, editedAt, linesOf, num, placeGuestOrder, placedAt, reload, seedWorld, staffId, stockOf, wipe, type World } from "./admin-edit-fixtures";
 
@@ -33,6 +34,7 @@ afterAll(async () => { await wipe(); await mongoose.disconnect(); });
 beforeEach(async () => { await wipe(); world = await seedWorld(); });
 
 const idOf = (variant: { _id: unknown }) => String(variant._id);
+const variantOf = (line: DraftLine) => (line.kind === "CUSTOM" ? undefined : line.variantId);
 const only = <T>(items: T[]): T => { expect(items).toHaveLength(1); return items[0]!; };
 
 describe("the editor opens on the order as it stands", () => {
@@ -76,7 +78,7 @@ describe("items", () => {
   it("removes a product: releases exactly its stock and deletes the line", async () => {
     const { orderId } = await placeGuestOrder(world, { lines: [{ variant: world.A, quantity: 2 }, { variant: world.B, quantity: 3 }] });
     expect(await stockOf(world.B)).toBe(2);
-    const { quote } = await editOrder(orderId, (draft) => { draft.lines = draft.lines.filter((line) => line.variantId !== idOf(world.B)); });
+    const { quote } = await editOrder(orderId, (draft) => { draft.lines = draft.lines.filter((line) => variantOf(line) !== idOf(world.B)); });
     expect(quote.stock.movements).toEqual([{ variantId: idOf(world.B), sku: "SKU-B", delta: 3 }]);
     expect(await stockOf(world.B)).toBe(5);
     expect(await stockOf(world.A)).toBe(8);
@@ -90,7 +92,7 @@ describe("items", () => {
     await editOrder(orderId, (draft) => { draft.lines.push({ variantId: idOf(world.GIFT), quantity: 1 }); });
     expect(await stockOf(world.GIFT)).toBe(3);
     expect(num((await reload(orderId))!.total)).toBe(270);
-    await editOrder(orderId, (draft) => { draft.lines = draft.lines.filter((line) => line.variantId !== idOf(world.GIFT)); });
+    await editOrder(orderId, (draft) => { draft.lines = draft.lines.filter((line) => variantOf(line) !== idOf(world.GIFT)); });
     expect(await stockOf(world.GIFT)).toBe(4);
     expect(num((await reload(orderId))!.total)).toBe(225);
     expect((await linesOf(orderId)).map((line) => line.sku)).toEqual(["SKU-A"]);
@@ -113,7 +115,7 @@ describe("items", () => {
     const { orderId } = await placeGuestOrder(world);
     await editOrder(orderId, (draft) => { draft.lines[0]!.note = "Engrave: Sara"; });
     const lineBefore = (await linesOf(orderId))[0]!;
-    await editOrder(orderId, (draft) => { draft.lines[0]!.variantId = idOf(world.B); });
+    await editOrder(orderId, (draft) => { (draft.lines[0] as DraftCatalogLine).variantId = idOf(world.B); });
     const line = only(await linesOf(orderId));
     expect(String(line._id)).toBe(String(lineBefore._id));
     expect(line).toMatchObject({ sku: "SKU-B", productName: "Beta", imageUrl: "https://img.test/SKU-B.jpg", note: "Engrave: Sara", quantity: 2 });
@@ -190,7 +192,7 @@ describe("items", () => {
     expect(only(await linesOf(orderId))).toMatchObject({ sku: "SKU-A", productName: "Alpha", note: "kept", priceOverridden: true });
     const editable = await getAdminEditableOrder(orderId);
     const ghost = new mongoose.Types.ObjectId().toString();
-    for (const mutate of [(lines: typeof editable.draft.lines) => { lines.push({ variantId: ghost, quantity: 1 }); }, (lines: typeof editable.draft.lines) => { lines[0]!.variantId = ghost; }]) {
+    for (const mutate of [(lines: typeof editable.draft.lines) => { lines.push({ variantId: ghost, quantity: 1 }); }, (lines: typeof editable.draft.lines) => { (lines[0] as DraftCatalogLine).variantId = ghost; }]) {
       const draft = structuredClone(editable.draft);
       mutate(draft.lines);
       await expect(previewAdminOrderEdit(orderId, { revision: editable.revision, draft } as never, editedAt, staffId)).rejects.toThrow(ConflictError);
@@ -586,7 +588,7 @@ describe("inventory", () => {
       const { saved } = await editOrder(orderId, (draft) => { draft.lines[0]!.quantity = 5; draft.lines[1]!.quantity = 0 + 1; draft.lines.push({ variantId: idOf(world.GIFT), quantity: 2 }); });
       expect(saved.stockAdjusted).toBe(true);
       expect([await stockOf(world.A), await stockOf(world.B), await stockOf(world.GIFT)]).toEqual([5, 4, 2]);
-      await editOrder(orderId, (draft) => { draft.lines = draft.lines.filter((line) => line.variantId !== idOf(world.A)); });
+      await editOrder(orderId, (draft) => { draft.lines = draft.lines.filter((line) => variantOf(line) !== idOf(world.A)); });
       expect(await stockOf(world.A)).toBe(10);
     });
   }

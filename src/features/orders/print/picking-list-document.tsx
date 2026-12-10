@@ -3,6 +3,7 @@
 import { getApiErrorStatusCode, useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
 import { getPickingListEndpoint } from "src/api/orders.endpoints";
 import { AppRoute } from "src/common/routes/app-route";
+import { PrintCustomBadge } from "./invoice-line-thumb";
 import { PrintMessage, PrintSheet } from "./print-sheet";
 
 const HEADING = { fontSize: "9pt", textTransform: "uppercase", letterSpacing: "0.06em", margin: "0 0 4pt" } as const;
@@ -52,13 +53,14 @@ export function PickingListPage({ ids }: { ids: string }) {
           </tr>
         </thead>
         <tbody>
-          {list.items.map((item) => (
-            <tr key={item.sku}>
+          {list.items.map((item, index) => (
+            // A custom item has no SKU (one entry per order line), so it is keyed by position among the custom entries.
+            <tr key={item.kind === "CUSTOM" ? `custom-${index}` : item.sku}>
               <td>
                 <span aria-hidden="true" style={{ display: "inline-block", width: "11pt", height: "11pt", border: "1.5px solid var(--st-ink)" }} />
               </td>
               <td className="st-figure" style={{ whiteSpace: "nowrap", fontWeight: 500 }}>
-                {item.sku}
+                {item.kind === "CUSTOM" ? <PrintCustomBadge /> : item.sku}
               </td>
               <td>
                 <span dir="auto">{item.productName}</span>

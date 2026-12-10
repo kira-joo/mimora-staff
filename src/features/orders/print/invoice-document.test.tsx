@@ -93,3 +93,21 @@ describe("InvoiceBody — item notes", () => {
   });
 });
 
+describe("InvoiceBody — custom items", () => {
+  const custom = line({ lineNumber: 2, kind: "CUSTOM", sku: undefined, productName: "بطاقة هدية مخصصة طويلة جداً Gift card مع نص طويل", variantDescription: "صالحة لعام", customName: { ar: "بطاقة هدية", en: "Gift card" }, imageUrl: undefined });
+
+  it("prints the badge, a placeholder thumbnail, a dash for the SKU and the amounts like any line", () => {
+    const html = render(invoice([line({}), custom]));
+    expect(html).toContain('data-testid="print-custom-badge"');
+    expect(html).toContain("Custom item");
+    expect((html.match(/data-testid="invoice-line-thumb-placeholder"/g) ?? []).length).toBe(2);
+    expect(html).not.toContain("undefined");
+    expect(html).toMatch(/<td class="st-figure"[^>]*>—<\/td>/);
+    expect(html).toContain("بطاقة هدية مخصصة طويلة جداً");
+    expect(html).toContain('dir="auto"');
+  });
+
+  it("a catalogue-only invoice has no custom badge", () => {
+    expect(render(invoice([line({})]))).not.toContain("print-custom-badge");
+  });
+});

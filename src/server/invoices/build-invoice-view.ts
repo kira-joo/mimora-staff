@@ -34,6 +34,9 @@ export interface InvoiceView {
     pickupLocation?: { name: string; address: string; phone: string };
   };
   lines: Array<{
+    /** `"CUSTOM"` for a staff-added item that is not a catalog product (no SKU, no image); absent for catalog lines. */
+    kind?: "CUSTOM";
+    customName?: { ar?: string; en?: string };
     lineNumber: number;
     sku: string;
     productName: string;
@@ -96,7 +99,7 @@ export interface InvoiceSource {
     | "refundedTotal"
     | "giftWrap"
   >;
-  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity" | "unitPrice" | "lineTotal" | "lineDiscount" | "promotionCode"> & { imageUrl?: string; note?: string }>;
+  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity" | "unitPrice" | "lineTotal" | "lineDiscount" | "promotionCode"> & Partial<Pick<OrderLineSchema, "kind" | "customName">> & { imageUrl?: string; note?: string }>;
   /**
    * Fallback thumbnails (by line number) for lines that carry no `imageUrl` snapshot of their own — orders placed before
    * the snapshot existed. The caller resolves them from the catalog; the builder stays pure and the line's snapshot always wins.
@@ -148,10 +151,12 @@ export function buildInvoiceView(source: InvoiceSource): InvoiceView | undefined
     lines: [...lines]
       .sort((a, b) => a.lineNumber - b.lineNumber)
       .map((line) => {
-        const imageUrl = line.imageUrl || source.lineImages?.get(line.lineNumber);
+        const custom = line.kind === "CUSTOM";
+        const imageUrl = custom ? undefined : line.imageUrl || source.lineImages?.get(line.lineNumber);
         return {
           lineNumber: line.lineNumber,
-          sku: line.sku,
+          ...(custom ? { kind: "CUSTOM" as const, ...(line.customName ? { customName: line.customName } : {}) } : {}),
+          sku: line.sku ?? "",
           productName: line.productName,
           variantDescription: line.variantDescription,
           quantity: line.quantity,

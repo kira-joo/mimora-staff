@@ -1,15 +1,16 @@
 "use client";
 
-import { ImageOff } from "lucide-react";
+import { ImageOff, Package } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { OrderLine } from "src/api/orders.endpoints";
 import { AppRoute } from "src/common/routes/app-route";
+import { CustomItemBadge } from "./custom-item-badge";
 
 const THUMB = 48;
 
 /** A fixed 48px box, so a missing or failed image never shifts the row. The name sits beside it, hence the empty alt. */
-export function LineThumb({ src }: { src?: string }) {
+export function LineThumb({ src, custom }: { src?: string; custom?: boolean }) {
   const [failed, setFailed] = useState(false);
   return (
     <span
@@ -17,7 +18,10 @@ export function LineThumb({ src }: { src?: string }) {
       className="flex flex-none items-center justify-center overflow-hidden rounded-md border border-[var(--st-line)] bg-[var(--st-surface)]"
       style={{ width: THUMB, height: THUMB }}
     >
-      {src && !failed ? (
+      {custom ? (
+        // A custom item has no product and no image: a neutral package glyph, never a lookup.
+        <Package aria-hidden="true" data-testid="line-thumb-custom" className="size-5 text-[var(--st-ink-muted)]" />
+      ) : src && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element -- a small staff thumbnail, like the other staff previews
         <img src={src} alt="" loading="lazy" width={THUMB} height={THUMB} onError={() => setFailed(true)} className="size-full object-contain" />
       ) : (
@@ -31,12 +35,17 @@ export function LineThumb({ src }: { src?: string }) {
  * The Item cell of an order line: thumbnail, then the snapshotted name (a link to the staff product page while the
  * product still exists) with its variant description beneath. Only the name is the link, not the row.
  */
-export function OrderLineItem({ line }: { line: Pick<OrderLine, "productId" | "imageUrl" | "productName" | "variantDescription"> }) {
+export function OrderLineItem({ line }: { line: Pick<OrderLine, "productId" | "imageUrl" | "productName" | "variantDescription" | "kind"> }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <LineThumb key={line.imageUrl} src={line.imageUrl} />
+      <LineThumb key={line.imageUrl} src={line.imageUrl} custom={line.kind === "CUSTOM"} />
       <div className="min-w-[6rem] flex-1">
-        {line.productId ? (
+        {line.kind === "CUSTOM" ? (
+          <span className="mb-0.5 block">
+            <CustomItemBadge />
+          </span>
+        ) : null}
+        {line.productId && line.kind !== "CUSTOM" ? (
           <Link
             href={AppRoute.PRODUCT(line.productId)}
             dir="auto"

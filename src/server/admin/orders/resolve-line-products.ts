@@ -10,7 +10,8 @@ export interface LineProduct {
 
 interface LineRef {
   lineNumber: number;
-  variantId: mongoose.Types.ObjectId;
+  /** Absent on a custom line, which has no product to resolve. */
+  variantId?: mongoose.Types.ObjectId;
   productId?: mongoose.Types.ObjectId;
 }
 
@@ -25,13 +26,13 @@ interface LineRef {
  */
 export async function resolveLineProducts(lines: LineRef[]): Promise<Map<number, LineProduct>> {
   const productIdByVariant = new Map<string, string>();
-  const legacyVariantIds = lines.filter((line) => !line.productId).map((line) => line.variantId);
+  const legacyVariantIds = lines.flatMap((line) => (!line.productId && line.variantId ? [line.variantId] : []));
   if (legacyVariantIds.length > 0) {
     const variants = await VariantModel.find({ _id: { $in: legacyVariantIds } }, { productId: 1 }).lean();
     for (const variant of variants) if (variant.productId) productIdByVariant.set(variant._id.toString(), variant.productId.toString());
   }
 
-  const productIdOf = (line: LineRef) => line.productId?.toString() ?? productIdByVariant.get(line.variantId.toString());
+  const productIdOf = (line: LineRef) => line.productId?.toString() ?? (line.variantId ? productIdByVariant.get(line.variantId.toString()) : undefined);
   const productIds = [...new Set(lines.map(productIdOf).filter((id): id is string => id !== undefined))];
   if (productIds.length === 0) return new Map<number, LineProduct>();
 
@@ -57,7 +58,8 @@ export async function resolveLineProducts(lines: LineRef[]): Promise<Map<number,
  * yields no entry, and that line shows a placeholder.
  */
 export async function resolveMissingLineImages(lines: ReadonlyArray<LineRef & { imageUrl?: string }>): Promise<Map<number, string>> {
-  const missing = lines.filter((line) => !line.imageUrl);
+  // A custom line has no product image to look up (its ref carries neither a variant nor a product).
+  const missing = lines.filter((line) => !line.imageUrl && (line.variantId || line.productId));
   const images = new Map<number, string>();
   if (missing.length === 0) return images;
   const products = await resolveLineProducts(missing.map(({ lineNumber, variantId, productId }) => ({ lineNumber, variantId, productId })));

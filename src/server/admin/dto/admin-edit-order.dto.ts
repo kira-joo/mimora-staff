@@ -6,7 +6,7 @@
  */
 import "reflect-metadata";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsEmail, IsIn, IsInt, IsMongoId, IsObject, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
+import { isMongoId, Validate, ValidatorConstraint, type ValidationArguments, type ValidatorConstraintInterface, ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsEmail, IsIn, IsInt, IsMongoId, IsObject, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
 import { Trim } from "@kira-joo/backend-toolkit-core";
 import { IsStorePhone, NormalizePhone } from "src/server/core/phone/store-phone";
 
@@ -18,23 +18,89 @@ const present = (_: unknown, value: unknown) => value !== undefined;
 const presentAndNotEmpty = (_: unknown, value: unknown) => value !== undefined && value !== "";
 const notNullish = (_: unknown, value: unknown) => value !== undefined && value !== null;
 
+const isCustom = (dto: AdminDraftLineDto) => dto.kind === "CUSTOM";
+
+/** A custom line's name: per-language, each at most 200 characters, at least one non-blank (checked by `AdminDraftLineDto.name`). */
+export class AdminDraftCustomNameDto {
+  @ValidateIf(present)
+  @IsString()
+  @Trim()
+  @MaxLength(200)
+  ar?: string;
+
+  @ValidateIf(present)
+  @IsString()
+  @Trim()
+  @MaxLength(200)
+  en?: string;
+}
+
+@ValidatorConstraint({ name: "customLineName", async: false })
+class NameRuleConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    const name = value as { ar?: unknown; en?: unknown } | undefined;
+    return [name?.ar, name?.en].some((entry) => typeof entry === "string" && entry.trim().length > 0);
+  }
+  defaultMessage() {
+    return "name needs at least one non-blank language (ar or en).";
+  }
+}
+const NameRule = NameRuleConstraint;
+
+@ValidatorConstraint({ name: "lineVariantId", async: false })
+class VariantIdRuleConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments) {
+    if ((args.object as AdminDraftLineDto).kind === "CUSTOM") return value === undefined;
+    return typeof value === "string" && isMongoId(value);
+  }
+  defaultMessage(args: ValidationArguments) {
+    return (args.object as AdminDraftLineDto).kind === "CUSTOM" ? "a custom item must not carry a variantId" : "variantId must be a mongodb id";
+  }
+}
+const VariantIdRule = VariantIdRuleConstraint;
+
+/**
+ * One draft line, discriminated by `kind`: absent or "CATALOG" is a catalog line (`variantId` required), "CUSTOM" is a
+ * staff-added item (`name` and `unitPrice` required, no `variantId`).
+ */
 export class AdminDraftLineDto {
+  @ValidateIf(present)
+  @IsIn(["CATALOG", "CUSTOM"])
+  kind?: "CATALOG" | "CUSTOM";
+
   /** The existing order line's id; omitted for a line the edit adds. */
   @ValidateIf(present)
   @IsMongoId()
   lineId?: string;
 
-  @IsMongoId()
-  variantId!: string;
+  /** Required (a Mongo id) on a catalog line; a custom item has no catalog variant, so sending one is an error rather than silently ignored. */
+  @Validate(VariantIdRule)
+  variantId?: string;
+
+  @ValidateIf(isCustom)
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AdminDraftCustomNameDto)
+  @Validate(NameRule)
+  name?: AdminDraftCustomNameDto;
 
   @IsInt()
   @Min(1)
   @Max(999)
   quantity!: number;
 
-  @ValidateIf(present)
+  /** Catalog: optional manual price. Custom: required. */
+  @ValidateIf((dto: AdminDraftLineDto) => isCustom(dto) || dto.unitPrice !== undefined)
+  @IsDefined()
   @Matches(MONEY_STRING, { message: `unitPrice ${MONEY_MESSAGE}` })
   unitPrice?: string;
+
+  @ValidateIf((dto: AdminDraftLineDto) => isCustom(dto) && dto.description !== undefined)
+  @IsString()
+  @Trim()
+  @MaxLength(500)
+  description?: string;
 
   @ValidateIf(present)
   @IsString()

@@ -5,7 +5,7 @@ import { getInvoiceEndpoint, type InvoiceDocument } from "src/api/orders.endpoin
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
 import { paymentMethodLabel, PAYMENT_STATUS } from "src/features/status/status-vocabulary";
-import { InvoiceLineThumb } from "./invoice-line-thumb";
+import { InvoiceLineThumb, PrintCustomBadge } from "./invoice-line-thumb";
 import { invoicePaymentRows } from "./payment-lines";
 import { PrintMessage, PrintSheet } from "./print-sheet";
 
@@ -151,8 +151,9 @@ export function InvoiceBody({ invoice }: { invoice: InvoiceDocument }) {
               <tr key={line.lineNumber}>
                 <td>
                   <div className="line-item">
-                    <InvoiceLineThumb src={line.imageUrl} />
+                    <InvoiceLineThumb src={line.imageUrl} custom={line.kind === "CUSTOM"} />
                     <div className="line-item-text">
+                      {line.kind === "CUSTOM" ? <PrintCustomBadge /> : null}
                       <span dir="auto" style={{ display: "block", fontWeight: 500 }}>
                         {line.productName}
                       </span>
@@ -170,7 +171,7 @@ export function InvoiceBody({ invoice }: { invoice: InvoiceDocument }) {
                   </div>
                 </td>
                 <td className="st-figure" style={{ whiteSpace: "nowrap" }}>
-                  {line.sku}
+                  {line.kind === "CUSTOM" ? "—" : line.sku}
                 </td>
                 <td className="num">{line.quantity}</td>
                 <td className="num">{format.money(line.unitPrice)}</td>

@@ -6,6 +6,7 @@ import { ServiceUnavailableError } from "@kira-joo/backend-toolkit-core";
 import { fulfilmentSettingsRepository, paymentProofRepository, staffUserRepository } from "../../core/repositories";
 import { privateAssets } from "../../core/assets/asset-providers";
 import { PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS } from "../../core/assets/upload-policies";
+import { isCustomLine } from "../../commerce/is-custom-line";
 import { resolveLineProducts } from "./resolve-line-products";
 import type { WithTimestamps } from "../../core/with-timestamps";
 
@@ -87,11 +88,16 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     guestEmail: order.guestEmail,
     lines: lines.map((line) => ({
       lineNumber: line.lineNumber,
-      variantId: line.variantId.toString(),
-      /** Read-only enrichment: set only while the product still exists, so the page can link to it. Never part of the snapshot. */
-      productId: lineProducts.get(line.lineNumber)?.productId,
-      imageUrl: line.imageUrl ?? lineProducts.get(line.lineNumber)?.imageUrl,
-      sku: line.sku,
+      // A custom item has no variant, SKU or product image — and no catalog lookup was made for it.
+      ...(isCustomLine(line)
+        ? { kind: "CUSTOM" as const, customName: line.customName }
+        : {
+          variantId: line.variantId?.toString() ?? "",
+          /** Read-only enrichment: set only while the product still exists, so the page can link to it. Never part of the snapshot. */
+          productId: lineProducts.get(line.lineNumber)?.productId,
+          imageUrl: line.imageUrl ?? lineProducts.get(line.lineNumber)?.imageUrl,
+          sku: line.sku ?? "",
+        }),
       productName: line.productName,
       variantDescription: line.variantDescription,
       quantity: line.quantity,

@@ -71,3 +71,23 @@ describe("PackingSlipBody", () => {
     expect(html).toContain("ORD-000042");
   });
 });
+
+describe("PackingSlipBody — custom items", () => {
+  const custom = line({ lineNumber: 2, kind: "CUSTOM", sku: undefined, productName: "بطاقة هدية مخصصة طويلة جداً Gift card مع نص طويل", variantDescription: "", note: "wrap" });
+
+  it("prints the badge, a placeholder thumbnail and no SKU, with the note and name intact", () => {
+    const html = render(slip({ lines: [line({}), custom], totalUnits: 4 }));
+    expect(html).toContain('data-testid="print-custom-badge"');
+    expect(html).toContain("Custom item");
+    expect(html).toContain('data-testid="invoice-line-thumb-placeholder"');
+    expect(html).not.toContain("undefined");
+    expect(html).toContain("بطاقة هدية مخصصة طويلة جداً");
+    expect(html).toContain("wrap");
+    expect(html).toMatch(/<td class="st-figure"[^>]*>—<\/td>/);
+    expect(html).toContain('dir="auto"');
+  });
+
+  it("a catalogue-only slip has no custom badge", () => {
+    expect(render(slip())).not.toContain("print-custom-badge");
+  });
+});

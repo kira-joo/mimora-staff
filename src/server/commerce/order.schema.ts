@@ -614,8 +614,19 @@ export class OrderLineSchema {
    * Variant reference for current data (stock returns, re-order).
    */
   @Relation(() => VariantSchema)
-  @MongoField({ type: mongoose.Schema.Types.ObjectId, required: true, ref: "Variant" })
-  variantId!: mongoose.Types.ObjectId;
+  @MongoField({ type: mongoose.Schema.Types.ObjectId, required: false, ref: "Variant" })
+  variantId?: mongoose.Types.ObjectId;
+
+  /**
+   * `"CUSTOM"` marks a staff-added item that is not a catalog product (Admin Order Editor only): no variantId, productId,
+   * SKU, image or cost, and it never moves stock. Absent on every catalog line. Read it through `isCustomLine`.
+   */
+  @MongoField({ type: String, enum: ["CUSTOM"], required: false })
+  kind?: "CUSTOM";
+
+  /** A custom line's name as staff typed it, per language (at least one is set). `productName` carries the resolved one. */
+  @MongoField({ type: new mongoose.Schema({ ar: { type: String, required: false, maxlength: 200 }, en: { type: String, required: false, maxlength: 200 } }, { _id: false }), required: false })
+  customName?: { ar?: string; en?: string };
 
   /**
    * The product this line was bought from — snapshotted at placement, as
@@ -631,13 +642,14 @@ export class OrderLineSchema {
    * SKU snapshot — the restaurant's order line has no SKU field anywhere.
    * For a store that is a defect.
    */
-  @MongoField({ type: String, required: true })
-  sku!: string;
+  @MongoField({ type: String, required: false })
+  sku?: string;
 
   @MongoField({ type: String, required: true })
   productName!: string;
 
-  @MongoField({ type: String, required: true })
+  /** A catalog line's variant label; a custom line's description. Always written (possibly ""), never required at the schema level so "" is storable. */
+  @MongoField({ type: String, required: false, default: "" })
   variantDescription!: string;
 
   @MongoField({ type: Number, required: true, min: 1 })

@@ -1,7 +1,7 @@
 import { MethodType, type Endpoint, type PaginatedResponse } from "@kira-joo/frontend-toolkit-core";
 
 import type {
-  AdminEditQuote, AdminEditResult, AdminEditableOrder, AdminOrderDraft, DiscountSource, DraftAddress, DraftContact, DraftDiscount, DraftLine, OrderSnapshot, PaymentPicture,
+  AdminEditQuote, AdminEditResult, AdminEditableOrder, AdminOrderDraft, DiscountSource, DraftAddress, DraftContact, DraftCatalogLine, DraftCustomLine, DraftDiscount, DraftLine, OrderSnapshot, PaymentPicture,
   SnapshotLine, StockMovementQuote,
 } from "src/server/admin/orders/admin-edit/admin-edit.types";
 
@@ -11,7 +11,7 @@ import type {
  * contract change on the backend is a compile error here rather than a silent mismatch at runtime.
  */
 export type {
-  AdminEditQuote, AdminEditResult, AdminEditableOrder, AdminOrderDraft, DiscountSource, DraftAddress, DraftContact, DraftDiscount, DraftLine, OrderSnapshot, PaymentPicture, SnapshotLine,
+  AdminEditQuote, AdminEditResult, AdminEditableOrder, AdminOrderDraft, DiscountSource, DraftAddress, DraftContact, DraftCatalogLine, DraftCustomLine, DraftDiscount, DraftLine, OrderSnapshot, PaymentPicture, SnapshotLine,
 };
 export type StockMovement = StockMovementQuote;
 export type EditFulfilmentMode = AdminOrderDraft["fulfilment"]["mode"];

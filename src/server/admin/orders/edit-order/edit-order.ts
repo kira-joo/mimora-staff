@@ -4,6 +4,7 @@ import { resolveSession, withTransaction } from "@kira-joo/backend-toolkit-mongo
 import { SortOrder, ZERO, sum } from "@kira-joo/toolkit-common";
 import { maintainProductListingRollup } from "../../../catalog/rollups/maintain-product-listing";
 import { toEvaluablePromotion } from "../../../commerce/promotion-evaluable";
+import { isCustomLine } from "../../../commerce/is-custom-line";
 import { OrderLineModel, type OrderLineSchema, type OrderSchema } from "../../../commerce/order.schema";
 import { appendOrderTimelineEntry } from "../../../commerce/order-timeline";
 import { getStoreDefaultLocale } from "../../../content/default-locale";
@@ -31,6 +32,8 @@ async function loadEditable(id: string) {
   const order = await orderRepository.findOne({ where: { _id: id }, lean: true });
   const lines = await orderLineRepository.findAll({ where: { orderId: order._id }, sort: { field: "lineNumber", order: SortOrder.ASC }, lean: true });
   if (!lines.length) throw new ConflictError("This order has no existing line snapshot to edit.");
+  // The quantity/address editor re-prices from the catalog; a custom item has no catalog entry to re-price from.
+  if (lines.some(isCustomLine)) throw new ConflictError("This order has custom items; use the order editor.");
   const { updatedAt } = order as WithTimestamps<OrderSchema>;
   const revision = hash([id, updatedAt, order.timeline.length, order.status, order.payment.status, lines.map((line) => [line._id, line.quantity, line.unitPrice.toFixed(2)])]);
   return { order, lines, revision, updatedAt };

@@ -24,7 +24,7 @@ export interface PackingSlipView {
   dispatchBy?: Date;
   promisedWindow?: { from: Date; to: Date };
   paymentMethod: string;
-  lines: Array<{ lineNumber: number; sku: string; productName: string; variantDescription: string; quantity: number; imageUrl?: string; /** The note staff attached to this item. */ note?: string }>;
+  lines: Array<{ lineNumber: number; /** `"CUSTOM"` for a staff-added item (no SKU, no image); absent for catalog lines. */ kind?: "CUSTOM"; customName?: { ar?: string; en?: string }; sku: string; productName: string; variantDescription: string; quantity: number; imageUrl?: string; /** The note staff attached to this item. */ note?: string }>;
   totalUnits: number;
   /** The customer's checkout note — a packer needs "gift, no price tag" and "leave with the neighbour". */
   notes?: string;
@@ -38,7 +38,7 @@ export interface PackingSlipView {
 
 export interface PackingSlipSource {
   order: Pick<OrderSchema, "orderNumber" | "placedAt" | "status" | "guestName" | "guestPhone" | "fulfilment" | "payment" | "notes" | "giftWrap" | "giftMessage">;
-  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity"> & { imageUrl?: string; note?: string }>;
+  lines: ReadonlyArray<Pick<OrderLineSchema, "lineNumber" | "sku" | "productName" | "variantDescription" | "quantity"> & Partial<Pick<OrderLineSchema, "kind" | "customName">> & { imageUrl?: string; note?: string }>;
   /** Fallback thumbnails (by line number) for lines with no `imageUrl` snapshot of their own — the line's snapshot always wins. */
   lineImages?: ReadonlyMap<number, string>;
 }
@@ -59,9 +59,10 @@ export function buildPackingSlip({ order, lines, lineImages }: PackingSlipSource
     promisedWindow: order.fulfilment.promisedWindow,
     paymentMethod: order.payment.method,
     lines: sorted.map((line) => {
-      const imageUrl = line.imageUrl || lineImages?.get(line.lineNumber);
+      const custom = line.kind === "CUSTOM";
+      const imageUrl = custom ? undefined : line.imageUrl || lineImages?.get(line.lineNumber);
       return {
-        lineNumber: line.lineNumber, sku: line.sku, productName: line.productName, variantDescription: line.variantDescription, quantity: line.quantity,
+        lineNumber: line.lineNumber, ...(custom ? { kind: "CUSTOM" as const, ...(line.customName ? { customName: line.customName } : {}) } : {}), sku: line.sku ?? "", productName: line.productName, variantDescription: line.variantDescription, quantity: line.quantity,
         ...(imageUrl ? { imageUrl } : {}), ...(line.note ? { note: line.note } : {}),
       };
     }),

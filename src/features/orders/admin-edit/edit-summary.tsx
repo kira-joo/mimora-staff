@@ -2,10 +2,11 @@
 
 import { AlertTriangle, Info } from "lucide-react";
 import type { ReactNode } from "react";
-import type { AdminEditQuote, AdminEditableOrder, OrderSnapshot, PaymentPicture } from "src/api/order-admin-edit.endpoints";
+import type { AdminEditQuote, AdminEditableOrder, OrderSnapshot, PaymentPicture, SnapshotLine } from "src/api/order-admin-edit.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { ORDER_STATUS, PAYMENT_STATUS } from "src/features/status/status-vocabulary";
 import type { PaymentStatus } from "src/api/orders.endpoints";
+import { CustomItemBadge } from "../custom-item-badge";
 import { diffSnapshots, discountSourceLabel, type LineChange } from "./admin-edit-diff";
 
 /*
@@ -143,12 +144,12 @@ function TotalsRow({ label, note, before, after, changed, strong }: { label: str
   );
 }
 
-function LineName({ line }: { line: { productName: string; variantDescription: string; sku: string } }) {
+function LineName({ line }: { line: Pick<SnapshotLine, "productName" | "variantDescription" | "sku" | "kind"> }) {
   return (
     <>
       <span dir="auto" className="break-words font-medium">{line.productName}</span>
       {line.variantDescription ? <span dir="auto" className="break-words text-[var(--st-ink-muted)]"> · {line.variantDescription}</span> : null}{" "}
-      <bdi className="st-figure text-[13px] text-[var(--st-ink-muted)]">({line.sku})</bdi>
+      {line.kind === "CUSTOM" ? <CustomItemBadge /> : <bdi className="st-figure text-[13px] text-[var(--st-ink-muted)]">({line.sku})</bdi>}
     </>
   );
 }
@@ -203,6 +204,8 @@ function LineChangeText({ change, money }: { change: LineChange; money: (value: 
     <>
       <span className="font-semibold">Changed</span> <LineName line={after} />
       <span className="block text-[13px] text-[var(--st-ink-muted)]">
+        {fields.includes("name") ? <span dir="auto">Name: {before.productName} → {after.productName}. </span> : null}
+        {fields.includes("description") ? <span dir="auto">Description: {before.variantDescription || "none"} → {after.variantDescription || "none"}. </span> : null}
         {fields.includes("variant") ? <span dir="auto">Variant: {before.variantDescription || before.sku} → {after.variantDescription || after.sku}. </span> : null}
         {fields.includes("quantity") ? <bdi className="st-figure">Quantity: {before.quantity} → {after.quantity}. </bdi> : null}
         {fields.includes("price") ? <bdi className="st-figure">Unit price: {money(before.unitPrice)} → {money(after.unitPrice)}{after.priceOverridden ? " (set by staff)" : ""}. </bdi> : null}

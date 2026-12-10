@@ -5,7 +5,7 @@ import type { DraftAddress, OrderSnapshot, SnapshotLine } from "src/api/order-ad
  * review shows exactly what the save will write. Pure.
  */
 
-export type LineChangeField = "variant" | "quantity" | "price" | "note";
+export type LineChangeField = "variant" | "name" | "description" | "quantity" | "price" | "note";
 
 export type LineChange =
   | { type: "added"; line: SnapshotLine }
@@ -31,9 +31,15 @@ export function addressLine(address: DraftAddress | undefined): string {
   return [address.recipientName, address.addressLine1, address.addressLine2, address.city, address.governorate, address.postalCode, address.phone].filter(Boolean).join(", ") || dash;
 }
 
+const customNameOf = (line: SnapshotLine) => ({ en: line.customName?.en ?? "", ar: line.customName?.ar ?? "" });
+
 function changedLineFields(before: SnapshotLine, after: SnapshotLine): LineChangeField[] {
   const fields: LineChangeField[] = [];
-  if (before.variantId !== after.variantId) fields.push("variant");
+  if (before.kind === "CUSTOM" || after.kind === "CUSTOM") {
+    // A custom item has no variant: its name and description are what staff edit instead.
+    if (JSON.stringify(customNameOf(before)) !== JSON.stringify(customNameOf(after))) fields.push("name");
+    if (before.variantDescription !== after.variantDescription) fields.push("description");
+  } else if (before.variantId !== after.variantId) fields.push("variant");
   if (before.quantity !== after.quantity) fields.push("quantity");
   if (before.unitPrice !== after.unitPrice) fields.push("price");
   if ((before.note ?? "") !== (after.note ?? "")) fields.push("note");

@@ -4,6 +4,7 @@ import type { AdminEditQuote, AdminEditableOrder, OrderSnapshot, PaymentPicture,
 
 export const line = (overrides: Partial<SnapshotLine> = {}): SnapshotLine => ({
   lineId: "line-1",
+  kind: "CATALOG",
   variantId: "var-1",
   productId: "prod-1",
   sku: "LIN-BLU-M",
@@ -16,6 +17,21 @@ export const line = (overrides: Partial<SnapshotLine> = {}): SnapshotLine => ({
   priceOverridden: false,
   lineDiscount: "0.00",
   lineTotal: "200.00",
+  ...overrides,
+});
+
+/** A staff-added custom item as the server snapshots it: no variant, SKU, product or image; the name is resolved and also kept per language. */
+export const customLine = (overrides: Partial<SnapshotLine> = {}): SnapshotLine => ({
+  lineId: "line-custom",
+  kind: "CUSTOM",
+  customName: { en: "Gift card", ar: "بطاقة هدية" },
+  productName: "بطاقة هدية",
+  variantDescription: "Valid for one year",
+  quantity: 1,
+  unitPrice: "100.00",
+  priceOverridden: true,
+  lineDiscount: "0.00",
+  lineTotal: "100.00",
   ...overrides,
 });
 

@@ -103,3 +103,28 @@ describe("OrderRecord — what the order editor can set", () => {
     expect(plain).not.toContain("(manual");
   });
 });
+
+describe("OrderRecord — custom items", () => {
+  const base = order();
+  const html = render(
+    order({
+      lines: [
+        ...base.lines,
+        { lineNumber: 3, kind: "CUSTOM", productName: "بطاقة هدية مخصصة طويلة جداً Gift card", variantDescription: "صالحة لعام", quantity: 1, unitPrice: "100.00", lineTotal: "100.00", priceOverridden: true },
+      ],
+    })
+  );
+
+  it("shows the badge, a placeholder and a dash for the SKU, and counts the line", () => {
+    expect(html).toContain("Items (3)");
+    expect(html).toContain('data-testid="custom-item-badge"');
+    expect(html).toContain('data-testid="line-thumb-custom"');
+    expect(html).toContain("No SKU (custom item)");
+    expect(html).toContain("بطاقة هدية مخصصة طويلة جداً");
+    expect(html).not.toContain("undefined");
+  });
+
+  it("does not mark a custom item's price as 'set by staff' (that is what a custom item is) while a catalogue override still is", () => {
+    expect((html.match(/data-testid="price-by-staff"/g) ?? []).length).toBe(1);
+  });
+});

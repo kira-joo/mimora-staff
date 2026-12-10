@@ -4,7 +4,7 @@ import { getApiErrorStatusCode, useRequesterQuery } from "@kira-joo/frontend-too
 import { getPackingSlipEndpoint, type PackingSlipDocument } from "src/api/orders.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
-import { InvoiceLineThumb } from "./invoice-line-thumb";
+import { InvoiceLineThumb, PrintCustomBadge } from "./invoice-line-thumb";
 import { packingSlipPaymentLine } from "./payment-lines";
 import { PrintMessage, PrintSheet } from "./print-sheet";
 
@@ -116,8 +116,9 @@ export function PackingSlipBody({ slip }: { slip: PackingSlipDocument }) {
               </td>
               <td>
                 <div className="line-item">
-                  <InvoiceLineThumb src={line.imageUrl} />
+                  <InvoiceLineThumb src={line.imageUrl} custom={line.kind === "CUSTOM"} />
                   <div className="line-item-text">
+                    {line.kind === "CUSTOM" ? <PrintCustomBadge /> : null}
                     <span dir="auto" style={{ display: "block", fontWeight: 500 }}>
                       {line.productName}
                     </span>
@@ -135,7 +136,7 @@ export function PackingSlipBody({ slip }: { slip: PackingSlipDocument }) {
                 </div>
               </td>
               <td className="st-figure" style={{ whiteSpace: "nowrap" }}>
-                {line.sku}
+                {line.kind === "CUSTOM" ? "—" : line.sku}
               </td>
               <td className="num" style={{ fontSize: "13pt", fontWeight: 600 }}>
                 {line.quantity}

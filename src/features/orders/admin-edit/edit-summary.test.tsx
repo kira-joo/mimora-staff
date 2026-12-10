@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { StoreFormatProvider } from "src/common/format/store-format";
-import { editable, payment, quote, snapshot } from "./admin-edit-fixtures";
+import { customLine, editable, line, payment, quote, snapshot } from "./admin-edit-fixtures";
 import { EditSummary } from "./edit-summary";
 
 const html = (props: Partial<Parameters<typeof EditSummary>[0]> = {}) =>
@@ -101,5 +101,38 @@ describe("EditSummary", () => {
 
   it("renders the actions it is given inside the panel", () => {
     expect(html({ actions: <button>Save changes</button> })).toContain("<button>Save changes</button>");
+  });
+
+  describe("custom items in the change list", () => {
+    const custom = (extra = {}) => customLine({ productName: "بطاقة هدية Gift card مع اسم طويل جداً لاختبار الالتفاف", ...extra });
+    const withLines = (beforeLines: ReturnType<typeof line>[], afterLines: ReturnType<typeof line>[]) =>
+      quote({ before: snapshot({ lines: beforeLines }), after: snapshot({ lines: afterLines }) });
+
+    it("shows an added custom item with the badge, name, quantity × price and no SKU", () => {
+      const out = html({ quote: withLines([line()], [line(), custom({ lineId: undefined, note: "wrap" })]) });
+      expect(out).toContain("Added");
+      expect(out).toContain('data-testid="custom-item-badge"');
+      expect(out).toContain("Custom item");
+      expect(out).toContain("بطاقة هدية Gift card");
+      expect(out).toContain("1 × ");
+      expect(out).toContain("Note: wrap");
+      expect(out).not.toContain("(undefined)");
+    });
+
+    it("shows a removed custom item", () => {
+      const out = html({ quote: withLines([line(), custom()], [line()]) });
+      expect(out).toContain("Removed");
+      expect(out).toContain('data-testid="custom-item-badge"');
+    });
+
+    it("shows what changed on a custom item: name, description, quantity and price", () => {
+      const out = html({ quote: withLines([customLine()], [customLine({ customName: { en: "Voucher" }, productName: "Voucher", variantDescription: "Two years", quantity: 2, unitPrice: "90.00" })]) });
+      expect(out).toContain("Changed");
+      expect(out).toContain("Name: بطاقة هدية → Voucher");
+      expect(out).toContain("Description: Valid for one year → Two years");
+      expect(out).toContain("Quantity: 1 → 2");
+      expect(out).toContain("Unit price:");
+      expect(out).not.toContain("Variant:");
+    });
   });
 });
