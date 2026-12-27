@@ -72,7 +72,8 @@ export async function getOrderDetail(input: GetOrderDetailInput): Promise<OrderD
       unitPrice: line.unitPrice,
       lineTotal: line.lineTotal,
       ...(line.note ? { note: line.note } : {}),
-      ...((!isCustomLine(line) && (line.imageUrl || lineImages.get(line.lineNumber))) ? { imageUrl: line.imageUrl || lineImages.get(line.lineNumber) } : {}),
+      // `lineImages` never holds a custom line (it has no product to look up), so its picture is its own or none.
+      ...((line.imageUrl || lineImages.get(line.lineNumber)) ? { imageUrl: line.imageUrl || lineImages.get(line.lineNumber) } : {}),
     })),
     subtotal: order.subtotal,
     discount: order.discount,

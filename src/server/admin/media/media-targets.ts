@@ -37,6 +37,9 @@ const CATALOG_FOLDERS = {
   collection: `${MEDIA_ROOT}/collections`,
 } as const;
 
+/** Pictures staff upload for a custom item in the order editor. Kept apart from the catalog: these belong to one order line, never to a product. */
+const ORDER_ITEM_FOLDER = `${MEDIA_ROOT}/order-items`;
+
 const STORE_PROFILE_FOLDER = `${MEDIA_ROOT}/store-profile`;
 
 const STORE_PROFILE_POLICIES: Record<StoreProfileSlot, UploadPolicy> = {
@@ -48,6 +51,15 @@ const STORE_PROFILE_POLICIES: Record<StoreProfileSlot, UploadPolicy> = {
 
 export function catalogMediaSpec(target: keyof typeof CATALOG_FOLDERS): MediaSpec {
   return { folder: CATALOG_FOLDERS[target], policy: CATALOG_IMAGE_UPLOAD_POLICY };
+}
+
+export function orderItemMediaSpec(): MediaSpec {
+  return { folder: ORDER_ITEM_FOLDER, policy: CATALOG_IMAGE_UPLOAD_POLICY };
+}
+
+/** Whether an asset was uploaded for a custom order item — the only kind an order line may name, and the only kind looked up on order lines. */
+export function isOrderItemAsset(publicId: string | undefined): publicId is string {
+  return typeof publicId === "string" && publicId.startsWith(`${ORDER_ITEM_FOLDER}/`);
 }
 
 export function storeProfileMediaSpec(slot: StoreProfileSlot): MediaSpec {

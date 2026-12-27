@@ -125,6 +125,17 @@ describe("EditSummary", () => {
       expect(out).toContain('data-testid="custom-item-badge"');
     });
 
+    it("says when a custom item's picture was added, replaced or removed", () => {
+      const a = "https://shop.example.org/a.png";
+      const b = "https://shop.example.org/b.png";
+      const change = (from?: string, to?: string) => html({ quote: withLines([customLine({ imageUrl: from })], [customLine({ imageUrl: to })]) });
+      expect(change(undefined, a)).toContain("Picture: added.");
+      expect(change(a, b)).toContain("Picture: replaced.");
+      expect(change(a, undefined)).toContain("Picture: removed.");
+      expect(change(a, a)).not.toContain("Picture:");
+      expect(html({ quote: withLines([line()], [line(), custom({ lineId: undefined, imageUrl: a })]) })).toContain("With a picture");
+    });
+
     it("shows what changed on a custom item: name, description, quantity and price", () => {
       const out = html({ quote: withLines([customLine()], [customLine({ customName: { en: "Voucher" }, productName: "Voucher", variantDescription: "Two years", quantity: 2, unitPrice: "90.00" })]) });
       expect(out).toContain("Changed");

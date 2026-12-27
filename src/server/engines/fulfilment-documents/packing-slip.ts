@@ -24,7 +24,7 @@ export interface PackingSlipView {
   dispatchBy?: Date;
   promisedWindow?: { from: Date; to: Date };
   paymentMethod: string;
-  lines: Array<{ lineNumber: number; /** `"CUSTOM"` for a staff-added item (no SKU, no image); absent for catalog lines. */ kind?: "CUSTOM"; customName?: { ar?: string; en?: string }; sku: string; productName: string; variantDescription: string; quantity: number; imageUrl?: string; /** The note staff attached to this item. */ note?: string }>;
+  lines: Array<{ lineNumber: number; /** `"CUSTOM"` for a staff-added item (no SKU; `imageUrl` only when staff gave it one); absent for catalog lines. */ kind?: "CUSTOM"; customName?: { ar?: string; en?: string }; sku: string; productName: string; variantDescription: string; quantity: number; imageUrl?: string; /** The note staff attached to this item. */ note?: string }>;
   totalUnits: number;
   /** The customer's checkout note — a packer needs "gift, no price tag" and "leave with the neighbour". */
   notes?: string;
@@ -60,7 +60,7 @@ export function buildPackingSlip({ order, lines, lineImages }: PackingSlipSource
     paymentMethod: order.payment.method,
     lines: sorted.map((line) => {
       const custom = line.kind === "CUSTOM";
-      const imageUrl = custom ? undefined : line.imageUrl || lineImages?.get(line.lineNumber);
+      const imageUrl = line.imageUrl || (custom ? undefined : lineImages?.get(line.lineNumber));
       return {
         lineNumber: line.lineNumber, ...(custom ? { kind: "CUSTOM" as const, ...(line.customName ? { customName: line.customName } : {}) } : {}), sku: line.sku ?? "", productName: line.productName, variantDescription: line.variantDescription, quantity: line.quantity,
         ...(imageUrl ? { imageUrl } : {}), ...(line.note ? { note: line.note } : {}),

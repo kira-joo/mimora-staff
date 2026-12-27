@@ -11,6 +11,8 @@ type Upload = Endpoint<{ body: { slot?: string }; returnType: ImageAsset }>;
 export const uploadProductImageEndpoint: Upload = { url: "/admin/media/product-images", methodType: MethodType.POST };
 export const uploadCategoryImageEndpoint: Upload = { url: "/admin/media/category-images", methodType: MethodType.POST };
 export const uploadCollectionImageEndpoint: Upload = { url: "/admin/media/collection-images", methodType: MethodType.POST };
+/** For a custom item in the order editor; answers to `Order.edit`, not to a catalog permission. */
+export const uploadOrderItemImageEndpoint: Upload = { url: "/admin/media/order-item-images", methodType: MethodType.POST };
 /** Body `slot`: `logo`, `favicon`, `ogImage` or `heroMedia` — picks the policy the file is held to. */
 export const uploadStoreProfileImageEndpoint: Upload = { url: "/admin/media/store-profile-images", methodType: MethodType.POST };
 

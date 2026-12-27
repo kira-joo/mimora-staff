@@ -44,7 +44,7 @@ export interface OrderLineView {
   /** The order line's own id — what `POST /api/shop/returns` names per line. */
   orderLineId: string;
   lineNumber: number;
-  /** `"CUSTOM"` for a staff-added item that is not a catalog product; absent for every catalog line. A custom line has an empty `variantId`/`sku`, a null `productId` and no image, and is not returnable or reviewable. */
+  /** `"CUSTOM"` for a staff-added item that is not a catalog product; absent for every catalog line. A custom line has an empty `variantId`/`sku`, a null `productId` and an image only when the store gave it one, and is not returnable or reviewable. */
   kind?: "CUSTOM";
   /** A custom item's name per language as staff typed it; `productName` is the one resolved for the order's locale. */
   customName?: { ar?: string; en?: string };

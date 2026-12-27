@@ -28,7 +28,7 @@ describe("OrderLineItem", () => {
     expect(html).toContain("قميص كتان Linen");
   });
 
-  it("a custom item gets the badge and a neutral placeholder, never a link or an image, and keeps a long mixed Arabic name", () => {
+  it("a custom item gets the badge and a neutral placeholder when it has no picture, never a link, and keeps a long mixed Arabic name", () => {
     const html = render({ kind: "CUSTOM", productName: "بطاقة هدية مخصصة طويلة جداً Gift card for a very long occasion", variantDescription: "صالحة لمدة عام" });
     expect(html).toContain('data-testid="custom-item-badge"');
     expect(html).toContain("Custom item");
@@ -37,6 +37,14 @@ describe("OrderLineItem", () => {
     expect(html).not.toContain("<a ");
     expect(html).toContain('dir="auto"');
     expect(html).toContain("بطاقة هدية مخصصة طويلة جداً");
+  });
+
+  it("a custom item shows the picture staff gave it, badge kept, and tells its host nothing about this page", () => {
+    const html = render({ kind: "CUSTOM", imageUrl: "https://shop.example.org/card.png", productName: "Gift card", variantDescription: "" });
+    expect(html).toContain('src="https://shop.example.org/card.png"');
+    expect(html).toContain('referrerPolicy="no-referrer"');
+    expect(html).toContain('data-testid="custom-item-badge"');
+    expect(html).not.toContain('data-testid="line-thumb-custom"');
   });
 
   it("a custom item never links even if a product id were present", () => {

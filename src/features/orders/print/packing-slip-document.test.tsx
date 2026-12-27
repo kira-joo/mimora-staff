@@ -87,6 +87,12 @@ describe("PackingSlipBody — custom items", () => {
     expect(html).toContain('dir="auto"');
   });
 
+  it("prints a custom item's picture so the packer can recognise it", () => {
+    const html = render(slip({ lines: [{ ...custom, imageUrl: "https://shop.example.org/card.png" }] }));
+    expect(html).toContain('src="https://shop.example.org/card.png"');
+    expect(html).toContain('data-testid="print-custom-badge"');
+  });
+
   it("a catalogue-only slip has no custom badge", () => {
     expect(render(slip())).not.toContain("print-custom-badge");
   });

@@ -17,7 +17,13 @@ export interface DraftCatalogLine {
   note?: string;
 }
 
-/** A staff-added item that is not a catalog product. No variant, SKU, image or cost; it never moves stock. */
+/** A custom item's picture: a direct link (`url` alone, stored as given and never copied) or an upload (`url` and `publicId` from `/api/admin/media/order-item-images`). */
+export interface DraftLineImage {
+  url: string;
+  publicId?: string;
+}
+
+/** A staff-added item that is not a catalog product. No variant, SKU or cost; it never moves stock. */
 export interface DraftCustomLine {
   kind: "CUSTOM";
   /** The existing custom line's id; omitted for a line the edit adds. It must refer to a custom line of this order. */
@@ -32,6 +38,8 @@ export interface DraftCustomLine {
   description?: string;
   /** At most 500 characters. Omitted keeps the line's note, "" clears it. */
   note?: string;
+  /** Omitted keeps the line's picture, `null` removes it. */
+  image?: DraftLineImage | null;
 }
 
 export type DraftLine = DraftCatalogLine | DraftCustomLine;
@@ -73,7 +81,7 @@ export interface AdminOrderDraft {
 
 export interface SnapshotLine {
   lineId?: string;
-  /** "CUSTOM" for a staff-added item: then `variantId`, `sku`, `productId`, `imageUrl` and `catalogUnitPrice` are absent. */
+  /** "CUSTOM" for a staff-added item: then `variantId`, `sku`, `productId` and `catalogUnitPrice` are absent, and `imageUrl` is the picture staff gave it, if any. */
   kind: "CATALOG" | "CUSTOM";
   /** A custom line's name per language, as staff typed it (`productName` is the one resolved in the order's locale). */
   customName?: { ar?: string; en?: string };

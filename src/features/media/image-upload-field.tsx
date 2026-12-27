@@ -20,6 +20,7 @@ export function ImageUploadField({
   description,
   value,
   onChange,
+  onUploadingChange,
   uploadEndpoint,
   uploadBody,
   policy,
@@ -28,8 +29,11 @@ export function ImageUploadField({
 }: {
   label: string;
   description?: string;
-  value: ImageAsset | null | undefined;
+  /** Only the address is read, so a record that stores less than a whole `ImageAsset` can show its image too. */
+  value: Pick<ImageAsset, "secureUrl"> | null | undefined;
   onChange: (next: ImageAsset | null) => void;
+  /** For a form that must not be submitted while its image is still on the way. */
+  onUploadingChange?: (uploading: boolean) => void;
   uploadEndpoint: Endpoint<EndpointSchema & { body: { slot?: string }; returnType: ImageAsset }>;
   uploadBody?: { slot?: string };
   policy: UploadPolicy;
@@ -47,10 +51,13 @@ export function ImageUploadField({
     const refused = precheckImage(file, policy);
     if (refused) return setProblem(refused);
     setProblem(undefined);
+    onUploadingChange?.(true);
     try {
       onChange(await upload(file));
     } catch (error) {
       setProblem(uploadErrorMessage(error, "The upload failed. Try again."));
+    } finally {
+      onUploadingChange?.(false);
     }
   }
 

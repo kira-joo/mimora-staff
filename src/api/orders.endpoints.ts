@@ -52,7 +52,7 @@ export interface OrderLine {
   customName?: { ar?: string; en?: string };
   /** Present only while the product still exists (resolved at read time, not part of the order snapshot). */
   productId?: string;
-  /** The product's primary image today; absent when it has none or the product is gone. */
+  /** The line's image as it was at placement, else the product's primary image today. On a custom item: the picture staff gave it. Absent when there is none. */
   imageUrl?: string;
   /** Absent for a custom item. */
   sku?: string;

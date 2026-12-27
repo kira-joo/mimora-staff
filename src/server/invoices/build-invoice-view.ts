@@ -34,7 +34,7 @@ export interface InvoiceView {
     pickupLocation?: { name: string; address: string; phone: string };
   };
   lines: Array<{
-    /** `"CUSTOM"` for a staff-added item that is not a catalog product (no SKU, no image); absent for catalog lines. */
+    /** `"CUSTOM"` for a staff-added item that is not a catalog product (no SKU; `imageUrl` only when staff gave it one); absent for catalog lines. */
     kind?: "CUSTOM";
     customName?: { ar?: string; en?: string };
     lineNumber: number;
@@ -152,7 +152,7 @@ export function buildInvoiceView(source: InvoiceSource): InvoiceView | undefined
       .sort((a, b) => a.lineNumber - b.lineNumber)
       .map((line) => {
         const custom = line.kind === "CUSTOM";
-        const imageUrl = custom ? undefined : line.imageUrl || source.lineImages?.get(line.lineNumber);
+        const imageUrl = line.imageUrl || (custom ? undefined : source.lineImages?.get(line.lineNumber));
         return {
           lineNumber: line.lineNumber,
           ...(custom ? { kind: "CUSTOM" as const, ...(line.customName ? { customName: line.customName } : {}) } : {}),

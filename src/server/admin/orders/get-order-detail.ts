@@ -88,9 +88,9 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
     guestEmail: order.guestEmail,
     lines: lines.map((line) => ({
       lineNumber: line.lineNumber,
-      // A custom item has no variant, SKU or product image — and no catalog lookup was made for it.
+      // A custom item has no variant or SKU, and no catalog lookup was made for it: its image is the one staff gave it, or none.
       ...(isCustomLine(line)
-        ? { kind: "CUSTOM" as const, customName: line.customName }
+        ? { kind: "CUSTOM" as const, customName: line.customName, ...(line.imageUrl ? { imageUrl: line.imageUrl } : {}) }
         : {
           variantId: line.variantId?.toString() ?? "",
           /** Read-only enrichment: set only while the product still exists, so the page can link to it. Never part of the snapshot. */

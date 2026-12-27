@@ -1,6 +1,7 @@
 import type {
   AdminEditableOrder, AdminOrderDraft, DraftAddress, DraftDiscount, DraftLine, EditFulfilmentMode, EditorOptions, OrderSnapshot, SnapshotLine,
 } from "src/api/order-admin-edit.endpoints";
+import { normalizeImageUrl } from "src/server/commerce/custom-item-image";
 
 /*
  * The editor's working copy of an order, and every rule about turning it into the wire draft.
@@ -26,7 +27,7 @@ export const MAX_CUSTOM_DESCRIPTION = 500;
 export interface EditorLine {
   /** Stable React key — the line's id when it has one, else generated. */
   key: string;
-  /** A catalogue line, or a staff-typed custom item (no variant, SKU, image or catalogue price; it never moves stock). */
+  /** A catalogue line, or a staff-typed custom item (no variant, SKU or catalogue price; it never moves stock). */
   kind: "CATALOG" | "CUSTOM";
   /** A custom item's own name, per language — either may be empty, not both. `productName` stays empty for a custom line. */
   nameEn: string;
@@ -40,7 +41,11 @@ export interface EditorLine {
   productName: string;
   variantDescription: string;
   sku: string;
+  /** A catalogue line: its image. A custom item: its picture — a link (text, possibly half-typed) or, with `imagePublicId`, an upload. */
   imageUrl?: string;
+  imagePublicId?: string;
+  /** The custom item already has a picture on the order, so sending none has to say it was removed. */
+  hadImage?: boolean;
   /** Text, so a half-typed or empty quantity is representable. */
   quantity: string;
   /** What the order charges today for this exact line (an existing line only). */
@@ -55,6 +60,12 @@ export interface EditorLine {
   note: string;
 }
 
+/** A custom item's picture as the form holds it: `url` alone is a link (possibly half-typed, "" for none), with `publicId` it is an upload. */
+export interface CustomImage {
+  url: string;
+  publicId?: string;
+}
+
 /** What the "Add custom item" form holds: text, validated by `validateCustomItem`, turned into a line by `addCustomLine`. */
 export interface CustomItemInput {
   nameEn: string;
@@ -63,6 +74,7 @@ export interface CustomItemInput {
   quantity: string;
   description: string;
   note: string;
+  image: CustomImage;
 }
 
 export interface EditorAddress {
@@ -132,6 +144,7 @@ export function editorDraftFromEditable(editable: AdminEditableOrder): EditorDra
         key: line.lineId ?? generateKey(), kind: "CUSTOM", lineId: line.lineId, variantId: "", nameEn: line.name.en ?? "", nameAr: line.name.ar ?? "",
         productName: snap?.productName ?? "", variantDescription: line.description ?? snap?.variantDescription ?? "", sku: "", quantity: String(line.quantity),
         orderUnitPrice: snap?.unitPrice, wasOverridden: true, priceOverride: true, unitPrice: line.unitPrice, note: line.note ?? snap?.note ?? "",
+        ...(line.image ? { imageUrl: line.image.url, imagePublicId: line.image.publicId, hadImage: true } : {}),
       } satisfies EditorLine;
     }
     // A line already priced by hand stays an override, whether or not the server's draft spells its price out: omitting it
@@ -291,7 +304,7 @@ export const customLineLabel = (line: Pick<EditorLine, "nameEn" | "nameAr">): st
 
 /* ---------------------------------------------------------------------------------- custom items */
 
-export const EMPTY_CUSTOM_ITEM: CustomItemInput = { nameEn: "", nameAr: "", unitPrice: "", quantity: "1", description: "", note: "" };
+export const EMPTY_CUSTOM_ITEM: CustomItemInput = { nameEn: "", nameAr: "", unitPrice: "", quantity: "1", description: "", note: "", image: { url: "" } };
 
 /** Add a custom item. Several custom items are never merged: two lines with the same name stay two lines. */
 export function addCustomLine(draft: EditorDraft, input: CustomItemInput): EditorDraft {
@@ -309,6 +322,7 @@ export function addCustomLine(draft: EditorDraft, input: CustomItemInput): Edito
     priceOverride: true,
     unitPrice: input.unitPrice.trim(),
     note: input.note.trim(),
+    ...(input.image.url.trim() ? { imageUrl: input.image.url.trim(), imagePublicId: input.image.publicId } : {}),
   };
   return { ...draft, lines: [...draft.lines, line] };
 }
@@ -321,7 +335,13 @@ export function setCustomDescription(draft: EditorDraft, key: string, descriptio
   return updateLine(draft, key, (line) => ({ ...line, variantDescription: description }));
 }
 
-const customFieldErrors = (item: { nameEn: string; nameAr: string; unitPrice: string; quantity: string; description: string; note: string }, prefix: string): FieldErrors => {
+export const customImageOf = (line: Pick<EditorLine, "imageUrl" | "imagePublicId">): CustomImage => ({ url: line.imageUrl ?? "", ...(line.imagePublicId ? { publicId: line.imagePublicId } : {}) });
+
+export function setCustomImage(draft: EditorDraft, key: string, image: CustomImage): EditorDraft {
+  return updateLine(draft, key, (line) => ({ ...line, imageUrl: image.url === "" ? undefined : image.url, imagePublicId: image.publicId }));
+}
+
+const customFieldErrors = (item: { nameEn: string; nameAr: string; unitPrice: string; quantity: string; description: string; note: string; image: CustomImage }, prefix: string): FieldErrors => {
   const errors: FieldErrors = {};
   const en = item.nameEn.trim();
   const ar = item.nameAr.trim();
@@ -332,10 +352,11 @@ const customFieldErrors = (item: { nameEn: string; nameAr: string; unitPrice: st
   if (item.quantity.trim() === "" || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) errors[`${prefix}quantity`] = `Enter a whole number from 1 to ${MAX_QUANTITY}.`;
   if (item.description.length > MAX_CUSTOM_DESCRIPTION) errors[`${prefix}description`] = `At most ${MAX_CUSTOM_DESCRIPTION} characters.`;
   if (item.note.length > MAX_NOTE) errors[`${prefix}note`] = `At most ${MAX_NOTE} characters.`;
+  if (item.image.url.trim() !== "" && !normalizeImageUrl(item.image.url)) errors[`${prefix}image`] = "Enter the full link to the picture, starting with https://";
   return errors;
 };
 
-/** Field errors for the add form: keys are `name`, `unitPrice`, `quantity`, `description`, `note`. Empty means it can be added. */
+/** Field errors for the add form: keys are `name`, `unitPrice`, `quantity`, `description`, `note`, `image`. Empty means it can be added. */
 export const validateCustomItem = (input: CustomItemInput): FieldErrors => customFieldErrors(input, "");
 
 /* ------------------------------------------------------------------------------ discount & gift wrap */
@@ -366,6 +387,13 @@ function quantityOf(line: EditorLine): number {
   return Number.isInteger(n) ? n : Number.NaN;
 }
 
+/** Sent when there is a picture; `null` only when the order had one and staff took it away. */
+function customImageToRequest(line: EditorLine): { image?: { url: string; publicId?: string } | null } {
+  const url = text(line.imageUrl ?? "");
+  if (url === "") return line.hadImage ? { image: null } : {};
+  return { image: { url: normalizeImageUrl(url) ?? url, ...(line.imagePublicId ? { publicId: line.imagePublicId } : {}) } };
+}
+
 function lineToRequest(line: EditorLine): DraftLine {
   if (line.kind === "CUSTOM") {
     const en = optional(line.nameEn);
@@ -378,6 +406,7 @@ function lineToRequest(line: EditorLine): DraftLine {
       quantity: quantityOf(line),
       description: text(line.variantDescription),
       note: text(line.note),
+      ...customImageToRequest(line),
     };
   }
   const unitPrice = line.priceOverride
@@ -454,7 +483,7 @@ export function validateDraft(draft: EditorDraft, options: Pick<EditorOptions, "
   if (draft.lines.length > MAX_LINES) errors.lines = `An order can have at most ${MAX_LINES} items.`;
   draft.lines.forEach((line, index) => {
     if (line.kind === "CUSTOM") {
-      Object.assign(errors, customFieldErrors({ ...line, description: line.variantDescription }, `lines.${index}.`));
+      Object.assign(errors, customFieldErrors({ ...line, description: line.variantDescription, image: customImageOf(line) }, `lines.${index}.`));
       return;
     }
     const quantity = quantityOf(line);

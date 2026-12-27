@@ -18,12 +18,13 @@ export function LineThumb({ src, custom }: { src?: string; custom?: boolean }) {
       className="flex flex-none items-center justify-center overflow-hidden rounded-md border border-[var(--st-line)] bg-[var(--st-surface)]"
       style={{ width: THUMB, height: THUMB }}
     >
-      {custom ? (
-        // A custom item has no product and no image: a neutral package glyph, never a lookup.
-        <Package aria-hidden="true" data-testid="line-thumb-custom" className="size-5 text-[var(--st-ink-muted)]" />
-      ) : src && !failed ? (
+      {src && !failed ? (
+        // A custom item's picture may be a link on any host, which has no business learning where it is shown: no referrer.
         // eslint-disable-next-line @next/next/no-img-element -- a small staff thumbnail, like the other staff previews
-        <img src={src} alt="" loading="lazy" width={THUMB} height={THUMB} onError={() => setFailed(true)} className="size-full object-contain" />
+        <img src={src} alt="" loading="lazy" width={THUMB} height={THUMB} referrerPolicy="no-referrer" onError={() => setFailed(true)} className="size-full object-contain" />
+      ) : custom ? (
+        // A custom item with no picture (or one that no longer opens): a neutral package glyph, never a catalog lookup.
+        <Package aria-hidden="true" data-testid="line-thumb-custom" className="size-5 text-[var(--st-ink-muted)]" />
       ) : (
         <ImageOff aria-hidden="true" className="size-4 text-[var(--st-ink-muted)]" />
       )}

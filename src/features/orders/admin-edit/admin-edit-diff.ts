@@ -5,7 +5,7 @@ import type { DraftAddress, OrderSnapshot, SnapshotLine } from "src/api/order-ad
  * review shows exactly what the save will write. Pure.
  */
 
-export type LineChangeField = "variant" | "name" | "description" | "quantity" | "price" | "note";
+export type LineChangeField = "variant" | "name" | "description" | "quantity" | "price" | "note" | "image";
 
 export type LineChange =
   | { type: "added"; line: SnapshotLine }
@@ -39,6 +39,7 @@ function changedLineFields(before: SnapshotLine, after: SnapshotLine): LineChang
     // A custom item has no variant: its name and description are what staff edit instead.
     if (JSON.stringify(customNameOf(before)) !== JSON.stringify(customNameOf(after))) fields.push("name");
     if (before.variantDescription !== after.variantDescription) fields.push("description");
+    if ((before.imageUrl ?? "") !== (after.imageUrl ?? "")) fields.push("image");
   } else if (before.variantId !== after.variantId) fields.push("variant");
   if (before.quantity !== after.quantity) fields.push("quantity");
   if (before.unitPrice !== after.unitPrice) fields.push("price");

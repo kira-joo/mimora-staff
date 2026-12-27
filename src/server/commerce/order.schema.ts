@@ -619,7 +619,7 @@ export class OrderLineSchema {
 
   /**
    * `"CUSTOM"` marks a staff-added item that is not a catalog product (Admin Order Editor only): no variantId, productId,
-   * SKU, image or cost, and it never moves stock. Absent on every catalog line. Read it through `isCustomLine`.
+   * SKU or cost, and it never moves stock. Absent on every catalog line. Read it through `isCustomLine`.
    */
   @MongoField({ type: String, enum: ["CUSTOM"], required: false })
   kind?: "CUSTOM";
@@ -679,9 +679,17 @@ export class OrderLineSchema {
    * The product's primary image URL as it was at placement (`images[0] ?? listing.primaryImage`, `secureUrl`) —
    * snapshotted so a historical order still shows what was bought after the product is edited or deleted.
    * Optional: orders placed before the snapshot carry none and fall back to the live product.
+   * On a custom line it is the picture staff gave it: a link of their own, or an upload (then `imagePublicId` is set too).
    */
   @MongoField({ type: String, required: false })
   imageUrl?: string;
+
+  /**
+   * A custom line's UPLOADED picture, by its storage id — what keeps the image cleanup from treating it as unused, and
+   * what is destroyed once the line drops it. Absent for a picture given as a link (never ours to delete) and on every catalog line.
+   */
+  @MongoField({ type: String, required: false })
+  imagePublicId?: string;
 
   @MongoField(moneyDoubleField({ defaultZero: true }))
   lineDiscount!: Money;

@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectToDatabase } from "src/server/core/db/connect";
-import { AppPermission } from "src/common/authorization/authorization-registry";
+import { AppPermission, CustomPermission } from "src/common/authorization/authorization-registry";
 import { removeHarnessStaff, signInAsOwner, signInWithPermissions, type AdminCaller, type RouteHandler } from "../test-support/admin-route-harness";
 import { PendingUploadModel } from "src/server/catalog/pending-upload.schema";
 import { imageForm, makePng } from "../test-support/image-fixtures";
@@ -32,6 +32,7 @@ process.env.STAFF_JWT_SECRET ??= "test-staff-secret-at-least-32-characters-long"
 const postProduct = (await import("./product-images/route")).POST as RouteHandler;
 const postCategory = (await import("./category-images/route")).POST as RouteHandler;
 const postCollection = (await import("./collection-images/route")).POST as RouteHandler;
+const postOrderItem = (await import("./order-item-images/route")).POST as RouteHandler;
 const postStoreProfile = (await import("./store-profile-images/route")).POST as RouteHandler;
 
 let owner: AdminCaller;
@@ -56,6 +57,7 @@ describe("catalog image uploads", () => {
     ["product", postProduct, "/api/admin/media/product-images", "mimora/store/products"],
     ["category", postCategory, "/api/admin/media/category-images", "mimora/store/categories"],
     ["collection", postCollection, "/api/admin/media/collection-images", "mimora/store/collections"],
+    ["custom order item", postOrderItem, "/api/admin/media/order-item-images", "mimora/store/order-items"],
   ])("a %s image is stored in its own folder and answers the ImageAsset", async (_name, handler, path, folder) => {
     const response = await upload(handler, path, imageForm(makePng(300, 300)));
     expect(response.status).toBe(201);
@@ -140,6 +142,8 @@ describe("who may upload — the negative cases", () => {
     ["category rights on the product route", [AppPermission.CATEGORY.CREATE, AppPermission.CATEGORY.UPDATE], postProduct, "/api/admin/media/product-images"],
     ["product rights on the category route", [AppPermission.PRODUCT.CREATE, AppPermission.PRODUCT.UPDATE], postCategory, "/api/admin/media/category-images"],
     ["product rights on the collection route", [AppPermission.PRODUCT.UPDATE], postCollection, "/api/admin/media/collection-images"],
+    ["reading orders without editing them on the order-item route", [AppPermission.ORDER.READ, AppPermission.ORDER.READ_ONE], postOrderItem, "/api/admin/media/order-item-images"],
+    ["product rights on the order-item route", [AppPermission.PRODUCT.CREATE, AppPermission.PRODUCT.UPDATE], postOrderItem, "/api/admin/media/order-item-images"],
     ["read-only access to the store profile", [AppPermission.STORE_PROFILE.READ], postStoreProfile, "/api/admin/media/store-profile-images"],
     ["catalog rights on the store-profile route", [AppPermission.PRODUCT.UPDATE, AppPermission.CATEGORY.UPDATE], postStoreProfile, "/api/admin/media/store-profile-images"],
   ])("%s is refused (403) and nothing is uploaded", async (_label, keys, handler, path) => {
@@ -158,6 +162,12 @@ describe("who may upload — the negative cases", () => {
   it("Product.update alone is enough on the product route", async () => {
     const staff = await signInWithPermissions([AppPermission.PRODUCT.UPDATE]);
     expect((await upload(postProduct, "/api/admin/media/product-images", png(), staff)).status).toBe(201);
+  });
+
+  it("whoever may use the order editor may upload a custom item's image, with no catalog permission", async () => {
+    const staff = await signInWithPermissions([AppPermission.ORDER.READ_ONE, CustomPermission.ORDER_EDIT]);
+    expect((await upload(postOrderItem, "/api/admin/media/order-item-images", png(), staff)).status).toBe(201);
+    expect((await upload(postProduct, "/api/admin/media/product-images", png(), staff)).status).toBe(403);
   });
 
   it("an unauthenticated request is refused (401)", async () => {

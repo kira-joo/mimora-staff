@@ -8,6 +8,8 @@ import "reflect-metadata";
 import { Type } from "class-transformer";
 import { isMongoId, Validate, ValidatorConstraint, type ValidationArguments, type ValidatorConstraintInterface, ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsEmail, IsIn, IsInt, IsMongoId, IsObject, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
 import { Trim } from "@kira-joo/backend-toolkit-core";
+import { isOrderItemAsset } from "src/server/admin/media/media-targets";
+import { MAX_IMAGE_URL, normalizeImageUrl } from "src/server/commerce/custom-item-image";
 import { IsStorePhone, NormalizePhone } from "src/server/core/phone/store-phone";
 
 /** A non-negative amount of money as a decimal string with at most two decimal places ("0", "12", "12.5", "12.50"). */
@@ -59,6 +61,40 @@ class VariantIdRuleConstraint implements ValidatorConstraintInterface {
 }
 const VariantIdRule = VariantIdRuleConstraint;
 
+@ValidatorConstraint({ name: "customItemImageUrl", async: false })
+class ImageUrlRuleConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    return typeof value === "string" && normalizeImageUrl(value) !== undefined;
+  }
+  defaultMessage() {
+    return `image.url must be a full https link of at most ${MAX_IMAGE_URL} characters.`;
+  }
+}
+const ImageUrlRule = ImageUrlRuleConstraint;
+
+/** The id must be one the order-item upload hands out, and belong to the very address it comes with — so an edit can never adopt (and later delete) another record's file. */
+@ValidatorConstraint({ name: "customItemImagePublicId", async: false })
+class ImagePublicIdRuleConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments) {
+    const { url } = args.object as AdminDraftLineImageDto;
+    return typeof value === "string" && isOrderItemAsset(value) && typeof url === "string" && url.includes(value);
+  }
+  defaultMessage() {
+    return "image.publicId must be the id of the image uploaded for this item.";
+  }
+}
+const ImagePublicIdRule = ImagePublicIdRuleConstraint;
+
+/** A custom item's picture: a direct link (`url` alone), or an upload (`url` and `publicId`). Never fetched here. */
+export class AdminDraftLineImageDto {
+  @Validate(ImageUrlRule)
+  url!: string;
+
+  @ValidateIf(present)
+  @Validate(ImagePublicIdRule)
+  publicId?: string;
+}
+
 /**
  * One draft line, discriminated by `kind`: absent or "CATALOG" is a catalog line (`variantId` required), "CUSTOM" is a
  * staff-added item (`name` and `unitPrice` required, no `variantId`).
@@ -107,6 +143,13 @@ export class AdminDraftLineDto {
   @Trim()
   @MaxLength(500)
   note?: string;
+
+  /** Custom items only. Omitted keeps the line's picture, `null` removes it. */
+  @ValidateIf((dto: AdminDraftLineDto) => isCustom(dto) && dto.image !== undefined && dto.image !== null)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AdminDraftLineImageDto)
+  image?: AdminDraftLineImageDto | null;
 }
 
 export class AdminDraftAddressDto {

@@ -78,6 +78,14 @@ describe("custom items over the wire", () => {
       ["custom with a variantId", customLine({ variantId: idOf(world.A) })],
       ["description over 500", customLine({ description: "x".repeat(501) })],
       ["note over 500", customLine({ note: "x".repeat(501) })],
+      ["image not an object", customLine({ image: "https://shop.example.org/a.png" })],
+      ["image without a url", customLine({ image: {} })],
+      ["image over http", customLine({ image: { url: "http://shop.example.org/a.png" } })],
+      ["image as inline data", customLine({ image: { url: "data:image/png;base64,AAAA" } })],
+      ["image as a script", customLine({ image: { url: "javascript:alert(1)" } })],
+      ["image over 2048", customLine({ image: { url: `https://shop.example.org/${"a".repeat(2048)}` } })],
+      ["an id from another folder", customLine({ image: { url: "https://res.example/mimora/store/products/a.png", publicId: "mimora/store/products/a" } })],
+      ["an id that is not the url's", customLine({ image: { url: "https://res.example/mimora/store/order-items/a.png", publicId: "mimora/store/order-items/b" } })],
       ["unknown kind", customLine({ kind: "GIFT" })],
       ["catalog without a variantId", { quantity: 1 }],
     ];
@@ -95,6 +103,21 @@ describe("custom items over the wire", () => {
     const draftWith = (lines: unknown[]) => ({ ...structuredClone(editable.draft), lines });
     expect((await preview(staff, orderId, { revision: editable.revision, draft: draftWith([customLine({ lineId: catalog.lineId })]) })).status).toBe(409);
     expect((await preview(staff, orderId, { revision: editable.revision, draft: draftWith([catalog, customLine({ unitPrice: "0.00" })]) })).status).toBe(200);
+  });
+
+  it("saves an image link and an uploaded image end to end, and null removes one", async () => {
+    const { orderId } = await placeGuestOrder(world);
+    const link = { url: "https://shop.example.org/a.png?w=600" };
+    const uploaded = { url: "https://res.example/v1/mimora/store/order-items/a.png", publicId: "mimora/store/order-items/a" };
+    const run = async (change: (lines: Array<Record<string, unknown>>) => unknown[], key: string) => {
+      const { editable } = await open(staff, orderId);
+      const draft = { ...editable.draft, lines: change(editable.draft.lines) };
+      const quote = await (await preview(staff, orderId, { revision: editable.revision, draft })).json();
+      expect((await save(staff, orderId, { revision: editable.revision, draft, quoteDigest: quote.digest }, { "Idempotency-Key": key })).status).toBe(200);
+      return (await open(staff, orderId)).editable.draft.lines.slice(1).map((line: { image?: unknown }) => line.image);
+    };
+    expect(await run((lines) => [...lines, customLine({ image: link }), customLine({ image: uploaded })], "image-1")).toEqual([link, uploaded]);
+    expect(await run(([catalog, first, second]) => [catalog, { ...first, image: null }, second], "image-2")).toEqual([undefined, uploaded]);
   });
 
   it("accepts '' for description and note (clears them) and an absent kind as a catalog line, end to end", async () => {

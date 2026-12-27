@@ -14,6 +14,7 @@ import { isPolicyOrder, paymentSummary } from "../../../engines/payment-policy/p
 import { calculatePricing } from "../../../engines/pricing/calculate-pricing";
 import { meetsOrderMinimum } from "../../../engines/shipping/resolve-shipping";
 import type { AdminEditSaveDto, AdminEditPreviewDto } from "../../dto/admin-edit-order.dto";
+import { destroyImagesOnCommit } from "../../media/image-cleanup";
 import { resolveLineProducts } from "../resolve-line-products";
 import { loadEditFulfilment } from "../edit-order/delivery";
 import { editedPaymentStatus, hash, holdsStock, verifyReservation } from "../edit-order/edit-order-shared";
@@ -161,7 +162,7 @@ async function prepare(id: string, input: AdminEditPreviewDto, now: Date, staffI
     lines: planned.map((line) => ({
       ...(line._id ? { lineId: String(line._id) } : {}), kind: line.kind === "CUSTOM" ? "CUSTOM" as const : "CATALOG" as const, customName: line.customName,
       variantId: line.variantId ? String(line.variantId) : undefined, productId: line.productId ? String(line.productId) : undefined, sku: line.sku, productName: line.productName,
-      variantDescription: line.variantDescription, imageUrl: line.imageUrl, quantity: line.quantity, unitPrice: line.unitPrice, priceOverridden: line.priceOverridden,
+      variantDescription: line.variantDescription, imageUrl: line.imageUrl, imagePublicId: line.imagePublicId, quantity: line.quantity, unitPrice: line.unitPrice, priceOverridden: line.priceOverridden,
       lineDiscount: ZERO, lineTotal: line.lineTotal, note: line.note,
     })),
     subtotal: pricing.subtotal, discount: pricing.discount, discountSource: discount.source, tax: pricing.tax, total: pricing.total,
@@ -204,13 +205,16 @@ async function writeLines(order: OrderSchema, previous: OrderLineSchema[], plann
     if (line.kind === "CUSTOM") {
       // A custom line is written whole: it has no snapshot to preserve and no stock, variant or catalog to reconcile.
       const fields = { quantity: line.quantity, unitPrice: line.unitPrice, lineTotal: line.lineTotal, customName: line.customName, productName: line.productName, variantDescription: line.variantDescription, priceOverridden: true };
+      const optional = { ...(line.note ? { note: line.note } : {}), ...(line.imageUrl ? { imageUrl: line.imageUrl } : {}), ...(line.imagePublicId ? { imagePublicId: line.imagePublicId } : {}) };
       if (line._id) {
         const $unset: Record<string, ""> = {};
         if (!line.note) $unset.note = "";
+        if (!line.imageUrl) $unset.imageUrl = "";
+        if (!line.imagePublicId) $unset.imagePublicId = "";
         if (discount.lineCode.mode !== "leave") $unset.promotionCode = "";
-        await orderLineRepository.updateAtomic({ _id: line._id, orderId: order._id }, { $set: { ...fields, ...(line.note ? { note: line.note } : {}) }, ...(Object.keys($unset).length ? { $unset } : {}) });
+        await orderLineRepository.updateAtomic({ _id: line._id, orderId: order._id }, { $set: { ...fields, ...optional }, ...(Object.keys($unset).length ? { $unset } : {}) });
       } else {
-        await orderLineRepository.save({ orderId: order._id, lineNumber: line.lineNumber, kind: "CUSTOM", ...fields, ...(line.note ? { note: line.note } : {}) });
+        await orderLineRepository.save({ orderId: order._id, lineNumber: line.lineNumber, kind: "CUSTOM", ...fields, ...optional });
       }
       continue;
     }
@@ -251,8 +255,8 @@ const changedFields = <T extends object>(before: T | undefined, after: T | undef
   [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter((field) => (before as Record<string, unknown> | undefined)?.[field] !== (after as Record<string, unknown> | undefined)?.[field]);
 
 const auditLines = (lines: AdminEditQuote["before"]["lines"]) =>
-  lines.map(({ lineId, kind, customName, variantId, sku, quantity, unitPrice, lineTotal, priceOverridden, note }) =>
-    ({ lineId, kind, ...(kind === "CUSTOM" ? { customName } : { variantId, sku }), quantity, unitPrice, lineTotal, priceOverridden, hasNote: Boolean(note) }));
+  lines.map(({ lineId, kind, customName, imageUrl, variantId, sku, quantity, unitPrice, lineTotal, priceOverridden, note }) =>
+    ({ lineId, kind, ...(kind === "CUSTOM" ? { customName, ...(imageUrl ? { imageUrl } : {}) } : { variantId, sku }), quantity, unitPrice, lineTotal, priceOverridden, hasNote: Boolean(note) }));
 
 export async function saveAdminOrderEdit(id: string, input: AdminEditSaveDto, staffId: string, now: Date): Promise<AdminEditResult> {
   return withTransaction(async (tx) => {
@@ -302,6 +306,9 @@ export async function saveAdminOrderEdit(id: string, input: AdminEditSaveDto, st
       for (const productId of [...productIds].sort()) await maintainProductListingRollup(new mongoose.Types.ObjectId(productId));
     }
     await writeLines(order, previous, planned, discount);
+    // An uploaded picture a custom line no longer shows (replaced, removed, or gone with its line) is deleted once the edit has committed.
+    const shown = new Set(planned.flatMap((line) => line.imagePublicId ?? []));
+    destroyImagesOnCommit(tx, previous.flatMap((line) => (line.imagePublicId && !shown.has(line.imagePublicId) ? [line.imagePublicId] : [])));
 
     const stockAdjusted = stockMoves && (stock.additions.length > 0 || stock.releases.length > 0);
     const stockNote = stockMoves ? undefined : `Stock was not adjusted: the order is ${order.status}.`;

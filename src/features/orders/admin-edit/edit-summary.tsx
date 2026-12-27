@@ -188,6 +188,7 @@ function LineChangeText({ change, money }: { change: LineChange; money: (value: 
     return (
       <>
         <span className="font-semibold">Added</span> <LineName line={change.line} /> — <bdi className="st-figure">{change.line.quantity} × {money(change.line.unitPrice)}</bdi>
+        {change.line.kind === "CUSTOM" && change.line.imageUrl ? <span className="block text-[13px] text-[var(--st-ink-muted)]">With a picture</span> : null}
         {change.line.note ? <span dir="auto" className="block break-words text-[13px] text-[var(--st-ink-muted)]">Note: {change.line.note}</span> : null}
       </>
     );
@@ -209,7 +210,8 @@ function LineChangeText({ change, money }: { change: LineChange; money: (value: 
         {fields.includes("variant") ? <span dir="auto">Variant: {before.variantDescription || before.sku} → {after.variantDescription || after.sku}. </span> : null}
         {fields.includes("quantity") ? <bdi className="st-figure">Quantity: {before.quantity} → {after.quantity}. </bdi> : null}
         {fields.includes("price") ? <bdi className="st-figure">Unit price: {money(before.unitPrice)} → {money(after.unitPrice)}{after.priceOverridden ? " (set by staff)" : ""}. </bdi> : null}
-        {fields.includes("note") ? <span dir="auto">Note: {before.note || "none"} → {after.note || "none"}.</span> : null}
+        {fields.includes("note") ? <span dir="auto">Note: {before.note || "none"} → {after.note || "none"}. </span> : null}
+        {fields.includes("image") ? <span>Picture: {before.imageUrl ? (after.imageUrl ? "replaced" : "removed") : "added"}.</span> : null}
       </span>
     </>
   );

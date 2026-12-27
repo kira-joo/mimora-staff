@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addCatalogLine, addCustomLine, changeLineVariant, customLineLabel, isVariantChanged, setCustomDescription, setCustomName, validateCustomItem, EMPTY_CUSTOM_ITEM, editorDraftFromEditable, isDirty, reasonOf, removeLine, setDiscountKind, setGiftWrapEnabled, setLineNote, setLinePrice,
+  addCatalogLine, addCustomLine, changeLineVariant, customLineLabel, isVariantChanged, setCustomDescription, setCustomImage, setCustomName, validateCustomItem, EMPTY_CUSTOM_ITEM, editorDraftFromEditable, isDirty, reasonOf, removeLine, setDiscountKind, setGiftWrapEnabled, setLineNote, setLinePrice,
   setLinePriceOverride, setLineQuantity, setMode, setZone, stepLineQuantity, toRequestDraft, validateDraft, type CatalogVariantChoice, type EditorDraft,
 } from "./admin-edit-model";
 import { customLine, editable, line, snapshot } from "./admin-edit-fixtures";
@@ -326,6 +326,55 @@ describe("custom items", () => {
     expect(isVariantChanged(draft.lines[1])).toBe(false);
     expect(isDirty(editorDraftFromEditable(o), draft, o.options)).toBe(false);
     expect(toRequestDraft(draft, o.options).lines[1]).toEqual(o.draft.lines[1]);
+  });
+
+  describe("picture", () => {
+    const LINK = "https://shop.example.org/card.png";
+    const UPLOAD = { url: "https://res.example/mimora/store/order-items/a.png", publicId: "mimora/store/order-items/a" };
+    const saved = (image?: { url: string; publicId?: string }) =>
+      editable({
+        current: snapshot({ lines: [customLine({ imageUrl: image?.url })] }),
+        draft: { ...editable().draft, lines: [{ kind: "CUSTOM", lineId: "line-custom", name: { en: "Gift card", ar: "بطاقة هدية" }, unitPrice: "100.00", quantity: 1, description: "Valid for one year", note: "", ...(image ? { image } : {}) }] },
+      });
+
+    it("sends a link as the url alone and an upload with its id; an item without one sends neither", () => {
+      expect(send(addCustomLine(start(), { ...input, image: { url: `  ${LINK} ` } })).lines[2]).toMatchObject({ image: { url: LINK } });
+      expect(send(addCustomLine(start(), { ...input, image: UPLOAD })).lines[2]).toMatchObject({ image: UPLOAD });
+      expect(send(addCustomLine(start(), input)).lines[2]).not.toHaveProperty("image");
+    });
+
+    it.each([["a link", { url: LINK }], ["an upload", UPLOAD]])("reopens with %s untouched = not dirty, and sends it back as it was", (_label, image) => {
+      const o = saved(image);
+      const draft = editorDraftFromEditable(o);
+      expect(draft.lines[0]).toMatchObject({ imageUrl: image.url });
+      expect(isDirty(editorDraftFromEditable(o), draft, o.options)).toBe(false);
+      expect(toRequestDraft(draft, o.options).lines[0]).toEqual(o.draft.lines[0]);
+    });
+
+    it("replacing an upload with a link drops the upload's id, and removing the picture says so with null", () => {
+      const o = saved(UPLOAD);
+      const opened = editorDraftFromEditable(o);
+      expect(toRequestDraft(setCustomImage(opened, "line-custom", { url: LINK }), o.options).lines[0]).toMatchObject({ image: { url: LINK } });
+      expect(toRequestDraft(setCustomImage(opened, "line-custom", { url: LINK }), o.options).lines[0]).not.toHaveProperty("image.publicId");
+      const removed = setCustomImage(opened, "line-custom", { url: "" });
+      expect(toRequestDraft(removed, o.options).lines[0]).toMatchObject({ image: null });
+      expect(isDirty(opened, removed, o.options)).toBe(true);
+    });
+
+    it("trying a picture on an item that never had one and clearing it again is no change", () => {
+      const o = saved();
+      const opened = editorDraftFromEditable(o);
+      const tried = setCustomImage(setCustomImage(opened, "line-custom", { url: LINK }), "line-custom", { url: "" });
+      expect(isDirty(opened, tried, o.options)).toBe(false);
+    });
+
+    it("is optional, and a link that is not a full https address is an error in the form and in the draft", () => {
+      expect(validateCustomItem({ ...input, image: { url: "" } })).toEqual({});
+      expect(validateCustomItem({ ...input, image: { url: LINK } })).toEqual({});
+      for (const url of ["card.png", "http://shop.example.org/card.png", "data:image/png;base64,AA"]) expect(validateCustomItem({ ...input, image: { url } }).image, url).toMatch(/https/);
+      const draft = addCustomLine(start(), { ...input, image: { url: "http://x.example/a.png" } });
+      expect(Object.keys(validateDraft(draft, order.options))).toEqual(["lines.2.image"]);
+    });
   });
 
   describe("validation", () => {

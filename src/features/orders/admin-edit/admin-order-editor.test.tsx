@@ -137,6 +137,32 @@ describe("AdminOrderEditor — custom items", () => {
     expect(out).toContain("Increase quantity of Gift card");
   });
 
+  const withPicture = (image?: { url: string; publicId?: string }) => {
+    const o = withCustom();
+    o.draft.lines[1] = { ...o.draft.lines[1], image } as (typeof o.draft.lines)[number];
+    return render(o);
+  };
+  const customPartOf = (out: string) => out.slice(out.indexOf('data-testid="custom-line-editor"'), out.indexOf("Add a product"));
+
+  it("offers a custom item both ways to give it a picture, the link first", () => {
+    const part = customPartOf(withPicture());
+    expect(part).toContain('data-testid="custom-image-field"');
+    expect(part).toContain("Upload image");
+    expect(part).toMatch(/<input[^>]*type="radio"[^>]*checked=""[^>]*value="link"/);
+    expect(part).toContain("not saved to our storage");
+    expect(part).not.toContain("<img");
+  });
+
+  it("shows a linked picture with its link to edit, and an uploaded one with Replace and Remove", () => {
+    const linked = customPartOf(withPicture({ url: "https://shop.example.org/card.png" }));
+    expect(linked).toContain('value="https://shop.example.org/card.png"');
+    expect(linked).toContain('src="https://shop.example.org/card.png"');
+    const uploaded = customPartOf(withPicture({ url: "https://res.example/mimora/store/order-items/a.png", publicId: "mimora/store/order-items/a" }));
+    expect(uploaded).toContain('src="https://res.example/mimora/store/order-items/a.png"');
+    expect(uploaded).toContain("Replace");
+    expect(uploaded).toMatch(/<input[^>]*type="radio"[^>]*checked=""[^>]*value="upload"/);
+  });
+
   it("a custom line has no SKU, no variant change, no catalogue price and no price-override toggle of its own", () => {
     const out = render(withCustom());
     const customPart = out.slice(out.indexOf('data-testid="custom-line-editor"'), out.indexOf("Add a product"));

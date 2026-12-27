@@ -107,6 +107,13 @@ describe("InvoiceBody — custom items", () => {
     expect(html).toContain('dir="auto"');
   });
 
+  it("prints the picture staff gave a custom item, eagerly so it is on the paper", () => {
+    const html = render(invoice([{ ...custom, imageUrl: "https://shop.example.org/card.png" }]));
+    expect(html).toMatch(/<img[^>]*src="https:\/\/shop\.example\.org\/card\.png"[^>]*loading="eager"/);
+    expect(html).not.toContain("invoice-line-thumb-placeholder");
+    expect(html).toContain('data-testid="print-custom-badge"');
+  });
+
   it("a catalogue-only invoice has no custom badge", () => {
     expect(render(invoice([line({})]))).not.toContain("print-custom-badge");
   });

@@ -4,10 +4,11 @@ import { CategoryModel } from "../../catalog/category.schema";
 import { CollectionModel } from "../../catalog/collection.schema";
 import { ProductModel } from "../../catalog/product.schema";
 import { VariantModel } from "../../catalog/variant.schema";
+import { OrderLineModel } from "../../commerce/order.schema";
 import { PageModel } from "../../content/page.schema";
 import { StoreProfileModel } from "../../content/store-profile.schema";
 import { assetProvider } from "../../core/assets/asset-providers";
-import { isManagedAsset } from "./media-targets";
+import { isManagedAsset, isOrderItemAsset } from "./media-targets";
 
 type ImageRef = Pick<ImageAsset, "publicId"> | null | undefined;
 
@@ -24,6 +25,8 @@ export function removedPublicIds(before: ImageRef | readonly ImageRef[], after: 
 
 /** Whether any document still points at this asset. The store has one asset per slot, except a variant gallery that picks from its product's images. */
 export async function isImageReferenced(publicId: string): Promise<boolean> {
+  // A custom order item's picture lives in its own folder and on order lines alone; the two sets are never searched for each other.
+  if (isOrderItemAsset(publicId)) return Boolean(await OrderLineModel.exists({ imagePublicId: publicId }));
   const checks = await Promise.all([
     ProductModel.exists({ "images.publicId": publicId }),
     VariantModel.exists({ "galleryOverride.publicId": publicId }),

@@ -6,6 +6,7 @@ import type { VariantSchema } from "../../../catalog/variant.schema";
 import type { OrderLineSchema } from "../../../commerce/order.schema";
 import type { StockReservation } from "../../../engines/order-placement/reserve-stock";
 import { resolvePurchasability } from "../../../engines/purchasability/resolve-purchasability";
+import { normalizeImageUrl } from "../../../commerce/custom-item-image";
 import { editLineSnapshot } from "../edit-order/line-pricing";
 import { isCustomLine } from "../../../commerce/is-custom-line";
 import type { DraftCustomLine, DraftLine, StockMovementQuote } from "./admin-edit.types";
@@ -20,7 +21,7 @@ export interface EditCatalog {
 export interface PlannedLine {
   _id?: mongoose.Types.ObjectId;
   lineNumber: number;
-  /** "CUSTOM": a staff-added item with no variant, product, SKU, image or cost — it never moves stock. */
+  /** "CUSTOM": a staff-added item with no variant, product, SKU or cost — it never moves stock. */
   kind?: "CUSTOM";
   customName?: { ar?: string; en?: string };
   variantId?: mongoose.Types.ObjectId;
@@ -29,6 +30,8 @@ export interface PlannedLine {
   productName: string;
   variantDescription: string;
   imageUrl?: string;
+  /** A custom line's uploaded picture (see `OrderLineSchema.imagePublicId`). */
+  imagePublicId?: string;
   unitCost?: Money;
   quantity: number;
   unitPrice: Money;
@@ -56,6 +59,17 @@ function resolveCustomName(name: { ar?: string; en?: string }, locale: "ar" | "e
   return trimmed(name[locale]) ?? trimmed(name[locale === "ar" ? "en" : "ar"]) ?? "";
 }
 
+/** The picture the edit leaves a custom line with: omitted keeps the line's own, `null` removes it. */
+function planCustomImage(image: DraftCustomLine["image"], original: OrderLineSchema | undefined): Pick<PlannedLine, "imageUrl" | "imagePublicId"> {
+  if (image === null) return {};
+  if (image === undefined) {
+    return { ...(original?.imageUrl ? { imageUrl: original.imageUrl } : {}), ...(original?.imagePublicId ? { imagePublicId: original.imagePublicId } : {}) };
+  }
+  const imageUrl = normalizeImageUrl(image.url);
+  if (!imageUrl) throw new ConflictError("The picture of a custom item needs a full https link.");
+  return { imageUrl, ...(image.publicId ? { imagePublicId: image.publicId } : {}) };
+}
+
 function planCustomLine(entry: DraftCustomLine, original: OrderLineSchema | undefined, nextNumber: () => number, locale: "ar" | "en"): PlannedLine {
   const customName = { ...(trimmed(entry.name.ar) ? { ar: trimmed(entry.name.ar) } : {}), ...(trimmed(entry.name.en) ? { en: trimmed(entry.name.en) } : {}) };
   const productName = resolveCustomName(customName, locale);
@@ -66,7 +80,7 @@ function planCustomLine(entry: DraftCustomLine, original: OrderLineSchema | unde
   return {
     ...(original ? { _id: original._id } : {}), lineNumber: original ? original.lineNumber : nextNumber(), kind: "CUSTOM", customName, productName,
     variantDescription: description, quantity: entry.quantity, unitPrice, lineTotal: unitPrice.mul(entry.quantity), priceOverridden: true,
-    ...(note ? { note } : {}), resnapshotted: false,
+    ...planCustomImage(entry.image, original), ...(note ? { note } : {}), resnapshotted: false,
   };
 }
 

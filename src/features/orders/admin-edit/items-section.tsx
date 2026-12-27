@@ -8,11 +8,13 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { listOrderEditVariants, searchOrderEditProducts, type EditCatalogProduct, type EditCatalogVariant } from "src/api/order-admin-edit.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
+import { normalizeImageUrl } from "src/server/commerce/custom-item-image";
 import { CustomItemBadge } from "../custom-item-badge";
 import { LineThumb } from "../order-line-item";
+import { CustomImageField } from "./custom-image-field";
 import {
-  EMPTY_CUSTOM_ITEM, MAX_CUSTOM_DESCRIPTION, MAX_CUSTOM_NAME, MAX_LINES, MAX_NOTE, MAX_QUANTITY, addCatalogLine, addCustomLine, changeLineVariant, customLineLabel, isVariantChanged, removeLine,
-  setCustomDescription, setCustomName, setLineNote, setLinePrice, setLinePriceOverride, setLineQuantity, stepLineQuantity, validateCustomItem,
+  EMPTY_CUSTOM_ITEM, MAX_CUSTOM_DESCRIPTION, MAX_CUSTOM_NAME, MAX_LINES, MAX_NOTE, MAX_QUANTITY, addCatalogLine, addCustomLine, changeLineVariant, customImageOf, customLineLabel, isVariantChanged, removeLine,
+  setCustomDescription, setCustomImage, setCustomName, setLineNote, setLinePrice, setLinePriceOverride, setLineQuantity, stepLineQuantity, validateCustomItem,
   type CatalogVariantChoice, type CustomItemInput, type EditorLine,
 } from "./admin-edit-model";
 import { Section, SelectField, ToggleField, type SectionProps } from "./editor-ui";
@@ -220,8 +222,8 @@ function AddProduct({ disabled, locale, onAdd }: { disabled?: boolean; locale: L
 }
 
 /**
- * A custom item: not a catalogue product, so no SKU, no image, no variant and no catalogue price — just what staff
- * typed. It is badged (icon and text) so it is never mistaken for a product, and it never moves stock.
+ * A custom item: not a catalogue product, so no SKU, no variant and no catalogue price — just what staff
+ * typed, with a picture if they gave it one. It is badged (icon and text) so it is never mistaken for a product, and it never moves stock.
  */
 function CustomLineEditor({ line, index, update, errors, disabled }: Pick<SectionProps, "update" | "errors" | "disabled"> & { line: EditorLine; index: number }) {
   const name = customLineLabel(line) || "custom item";
@@ -229,7 +231,7 @@ function CustomLineEditor({ line, index, update, errors, disabled }: Pick<Sectio
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="custom-line-editor">
       <div className="flex min-w-0 items-start gap-3">
-        <LineThumb custom />
+        <LineThumb key={line.imageUrl} src={normalizeImageUrl(line.imageUrl ?? "")} custom />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2">
             <CustomItemBadge />
@@ -262,6 +264,8 @@ function CustomLineEditor({ line, index, update, errors, disabled }: Pick<Sectio
         />
       </div>
 
+      <CustomImageField image={customImageOf(line)} disabled={disabled} error={err("image")} onChange={(image) => update((current) => setCustomImage(current, line.key, image))} />
+
       <CustomTextarea
         label="Description" rows={2} maxLength={MAX_CUSTOM_DESCRIPTION} dir="auto" value={line.variantDescription} disabled={disabled} error={err("description")}
         description="Optional. Shown under the item name on the order, invoice and packing slip."
@@ -282,8 +286,9 @@ function AddCustomItem({ disabled, onAdd }: { disabled?: boolean; onAdd: (input:
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState<CustomItemInput>(EMPTY_CUSTOM_ITEM);
   const [showErrors, setShowErrors] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const errors = showErrors ? validateCustomItem(input) : {};
-  const set = (field: keyof CustomItemInput) => (value: string) => setInput((current) => ({ ...current, [field]: value }));
+  const set = (field: Exclude<keyof CustomItemInput, "image">) => (value: string) => setInput((current) => ({ ...current, [field]: value }));
   const submit = () => {
     if (Object.keys(validateCustomItem(input)).length > 0) {
       setShowErrors(true);
@@ -317,10 +322,11 @@ function AddCustomItem({ disabled, onAdd }: { disabled?: boolean; onAdd: (input:
               onChange={(event) => set("quantity")(event.target.value.replace(/[^\d]/g, ""))}
             />
           </div>
+          <CustomImageField image={input.image} disabled={disabled} error={errors.image} onUploadingChange={setUploading} onChange={(image) => setInput((current) => ({ ...current, image }))} />
           <CustomTextarea label="Description (optional)" rows={2} maxLength={MAX_CUSTOM_DESCRIPTION} dir="auto" value={input.description} error={errors.description} onChange={(event) => set("description")(event.target.value)} />
           <CustomTextarea label="Note (optional)" rows={2} maxLength={MAX_NOTE} dir="auto" value={input.note} error={errors.note} onChange={(event) => set("note")(event.target.value)} />
           <div className="flex flex-wrap gap-2">
-            <CustomButton variant="outline" onClick={submit} disabled={disabled} leftIcon={Plus} className="min-h-11">Add to order</CustomButton>
+            <CustomButton variant="outline" onClick={submit} disabled={disabled || uploading} leftIcon={Plus} className="min-h-11">{uploading ? "Uploading image…" : "Add to order"}</CustomButton>
             <CustomButton variant="ghost" onClick={() => { setOpen(false); setShowErrors(false); }} className="min-h-11">Cancel</CustomButton>
           </div>
         </div>

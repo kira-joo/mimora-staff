@@ -12,7 +12,7 @@ import type { AdminOrderDraft, DraftLine, DiscountSource, OrderSnapshot, Payment
 export interface EditState {
   lines: Array<{
     lineId?: string; kind: "CATALOG" | "CUSTOM"; customName?: { ar?: string; en?: string };
-    variantId?: string; productId?: string; sku?: string; productName: string; variantDescription: string; imageUrl?: string;
+    variantId?: string; productId?: string; sku?: string; productName: string; variantDescription: string; imageUrl?: string; imagePublicId?: string;
     quantity: number; unitPrice: Money; priceOverridden: boolean; lineDiscount: Money; lineTotal: Money; note?: string;
   }>;
   subtotal: Money;
@@ -47,7 +47,7 @@ export function stateOfOrder(order: OrderSchema, lines: OrderLineSchema[], extra
     lines: lines.map((line) => ({
       lineId: String(line._id), kind: isCustomLine(line) ? "CUSTOM" : "CATALOG", customName: isCustomLine(line) ? line.customName : undefined,
       variantId: line.variantId ? String(line.variantId) : undefined, productId: line.productId ? String(line.productId) : undefined, sku: line.sku,
-      productName: line.productName, variantDescription: line.variantDescription, imageUrl: line.imageUrl, quantity: line.quantity, unitPrice: line.unitPrice,
+      productName: line.productName, variantDescription: line.variantDescription, imageUrl: line.imageUrl, imagePublicId: line.imagePublicId, quantity: line.quantity, unitPrice: line.unitPrice,
       priceOverridden: line.priceOverridden ?? false, lineDiscount: line.lineDiscount ?? ZERO, lineTotal: line.lineTotal, note: line.note,
     })),
     subtotal: order.subtotal, discount: order.discount ?? ZERO, discountSource: discountSourceOf(order), tax: order.tax ?? ZERO, total: order.total,
@@ -96,6 +96,7 @@ export function draftOf(state: EditState, shippingFeeEngine: { override: boolean
       ? compact({
         kind: "CUSTOM" as const, lineId: line.lineId, name: line.customName ?? { en: line.productName }, unitPrice: money(line.unitPrice), quantity: line.quantity,
         description: line.variantDescription || undefined, note: line.note,
+        image: line.imageUrl ? compact({ url: line.imageUrl, publicId: line.imagePublicId }) : undefined,
       })
       : compact({
         lineId: line.lineId, variantId: line.variantId!, quantity: line.quantity,
@@ -142,6 +143,6 @@ export function revisionOf(order: OrderSchema, lines: OrderLineSchema[]): string
     order.appliedPromotion ? String(order.appliedPromotion.promotionId) : null, order.manualDiscount ? order.manualDiscount.amount.toFixed(2) : null,
     { ...fulfilment, zoneId: fulfilment.zoneId ? String(fulfilment.zoneId) : null },
     lines.map((line) => [String(line._id), String(line.variantId), line.sku, line.quantity, line.unitPrice.toFixed(2), line.note ?? null, line.priceOverridden ?? false,
-      ...(isCustomLine(line) ? [line.kind, line.productName, line.customName?.ar ?? null, line.customName?.en ?? null, line.variantDescription] : [])]),
+      ...(isCustomLine(line) ? [line.kind, line.productName, line.customName?.ar ?? null, line.customName?.en ?? null, line.variantDescription, line.imageUrl ?? null] : [])]),
   ]);
 }

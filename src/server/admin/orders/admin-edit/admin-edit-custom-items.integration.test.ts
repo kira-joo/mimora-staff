@@ -1,6 +1,6 @@
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { StockMovementModel } from "../../../catalog/stock-movement.schema";
 import { OrderLineModel, OrderModel } from "../../../commerce/order.schema";
 import { ReturnModel } from "../../../commerce/return.schema";
@@ -13,9 +13,14 @@ import { getOrderDetailAdmin } from "../get-order-detail";
 import { getPackingSlip, getPickingList } from "../get-fulfilment-documents";
 import { transitionOrderStatus } from "../transition-order-status";
 import { getEditableOrder } from "../edit-order/edit-order";
+import { isImageReferenced } from "../../media/image-cleanup";
 import { getAdminEditableOrder, previewAdminOrderEdit } from "./admin-edit";
 import { editOrder, editedAt, linesOf, num, placeGuestOrder, reload, seedWorld, staffId, stockOf, wipe, type World } from "./admin-edit-fixtures";
 import type { DraftCatalogLine, DraftCustomLine } from "./admin-edit.types";
+
+/** Only storage is a stub: what the editor destroys is read from its call log, and no Cloudinary is contacted. */
+const provider = vi.hoisted(() => ({ destroyed: [] as string[], destroyAsset: async (publicId: string) => void provider.destroyed.push(publicId) }));
+vi.mock("../../../core/assets/asset-providers", async (original) => ({ ...(await original<object>()), assetProvider: () => provider }));
 
 process.env.MONGODB_URI ??= "mongodb://localhost:27020/store-platform-staff-test?replicaSet=rs0&directConnection=true";
 process.env.MONGODB_DB ??= "store-platform-staff-test";
@@ -166,6 +171,67 @@ describe("re-editing, pricing and removing", () => {
     const { quote } = await editOrder(orderId, (draft) => { (draft.lines[0] as DraftCatalogLine).quantity = 4; });
     expect(quote.stock.movements).toEqual([{ variantId: String(world.A._id), sku: "SKU-A", delta: -2 }]);
     expect(await stockOf(world.A)).toBe(6);
+  });
+});
+
+describe("the picture of a custom item", () => {
+  const LINK = "https://shop.example.org/gift-card.png";
+  const upload = (id: string) => ({ url: `https://res.example/image/upload/v1/mimora/store/order-items/${id}.png`, publicId: `mimora/store/order-items/${id}` });
+  beforeEach(() => { provider.destroyed.length = 0; });
+
+  it("a link is stored as given, shows in the quote, the audit log and every document, and is never ours to delete", async () => {
+    const { orderId, orderNumber } = await placeGuestOrder(world);
+    const { quote } = await editOrder(orderId, (draft) => { draft.lines.push(gift({ image: { url: ` ${LINK} ` } })); });
+    expect(quote.after.lines[1]).toMatchObject({ kind: "CUSTOM", imageUrl: LINK });
+    const line = (await customOf(orderId))[0]!;
+    expect(line.imageUrl).toBe(LINK);
+    expect(line.imagePublicId).toBeUndefined();
+
+    expect((await getOrderDetailAdmin(orderId)).lines[1]).toMatchObject({ kind: "CUSTOM", imageUrl: LINK });
+    expect((await getOrderDetail({ guestOrderId: orderId, orderNumber, now: editedAt })).lines[1]).toMatchObject({ kind: "CUSTOM", imageUrl: LINK });
+    expect((await getInvoiceByOrderId(orderId)).lines[1]).toMatchObject({ kind: "CUSTOM", imageUrl: LINK });
+    expect((await getPackingSlip(orderId)).lines[1]).toMatchObject({ kind: "CUSTOM", imageUrl: LINK });
+    const changes = (await ActivityLogModel.findOne({ entityId: orderId, action: "edit" }).lean())!.changes as { after: { lines: Array<Record<string, unknown>> } };
+    expect(changes.after.lines[1]).toMatchObject({ kind: "CUSTOM", imageUrl: LINK });
+
+    await editOrder(orderId, (draft) => { (draft.lines[1] as DraftCustomLine).image = null; });
+    expect((await customOf(orderId))[0]!.imageUrl).toBeUndefined();
+    expect(provider.destroyed).toEqual([]);
+  });
+
+  it("survives a re-edit: reopening gives it back, an untouched draft is no change, and an edit that leaves it out keeps it", async () => {
+    const { orderId } = await placeGuestOrder(world);
+    await editOrder(orderId, (draft) => { draft.lines.push(gift({ image: upload("a") })); });
+    const editable = await getAdminEditableOrder(orderId);
+    expect((editable.draft.lines[1] as DraftCustomLine).image).toEqual(upload("a"));
+    const quote = await previewAdminOrderEdit(orderId, { revision: editable.revision, draft: editable.draft } as never, editedAt, staffId);
+    expect(quote.after).toEqual(quote.before);
+    await editOrder(orderId, (draft) => { const line = draft.lines[1] as DraftCustomLine; delete line.image; line.quantity = 2; });
+    expect((await customOf(orderId))[0]).toMatchObject({ quantity: 2, imageUrl: upload("a").url, imagePublicId: upload("a").publicId });
+    expect(provider.destroyed).toEqual([]);
+  });
+
+  it("an upload in use is never 'unused'; replaced, removed or gone with its line, it is destroyed after the save", async () => {
+    const { orderId } = await placeGuestOrder(world);
+    await editOrder(orderId, (draft) => { draft.lines.push(gift({ image: upload("a") }), gift({ name: { en: "Ribbon" }, image: upload("b") })); });
+    expect(await isImageReferenced(upload("a").publicId)).toBe(true);
+    expect(await isImageReferenced(upload("nobody").publicId)).toBe(false);
+
+    await editOrder(orderId, (draft) => { (draft.lines[1] as DraftCustomLine).image = { url: LINK }; });
+    expect(provider.destroyed).toEqual([upload("a").publicId]);
+    const [first] = await customOf(orderId);
+    expect(first!.imageUrl).toBe(LINK);
+    expect(first!.imagePublicId).toBeUndefined();
+
+    await editOrder(orderId, (draft) => { draft.lines = draft.lines.slice(0, 2); });
+    expect(provider.destroyed).toEqual([upload("a").publicId, upload("b").publicId]);
+  });
+
+  it("a picture another line still shows is kept when one of them drops it", async () => {
+    const { orderId } = await placeGuestOrder(world);
+    await editOrder(orderId, (draft) => { draft.lines.push(gift({ image: upload("same") }), gift({ name: { en: "Second" }, image: upload("same") })); });
+    await editOrder(orderId, (draft) => { (draft.lines[1] as DraftCustomLine).image = null; });
+    expect(provider.destroyed).toEqual([]);
   });
 });
 

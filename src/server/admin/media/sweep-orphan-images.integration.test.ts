@@ -6,6 +6,7 @@ import { CategoryModel } from "../../catalog/category.schema";
 import { PendingUploadModel } from "../../catalog/pending-upload.schema";
 import { ProductModel } from "../../catalog/product.schema";
 import { VariantModel } from "../../catalog/variant.schema";
+import { OrderLineModel } from "../../commerce/order.schema";
 import { sweepOrphanImages } from "./sweep-orphan-images";
 
 /**
@@ -34,7 +35,7 @@ const image = (publicId: string): ImageAsset => ({ provider: "cloudinary" as Ima
 const pending = (publicId: string, createdAt: Date) => PendingUploadModel.collection.insertOne({ publicId, createdAt, updatedAt: createdAt });
 const pendingIds = async () => (await PendingUploadModel.find({}).lean()).map((row) => row.publicId).sort();
 
-const clean = () => Promise.all([PendingUploadModel.deleteMany({}), ProductModel.deleteMany({}), VariantModel.deleteMany({}), CategoryModel.deleteMany({})]);
+const clean = () => Promise.all([PendingUploadModel.deleteMany({}), ProductModel.deleteMany({}), VariantModel.deleteMany({}), CategoryModel.deleteMany({}), OrderLineModel.deleteMany({})]);
 beforeAll(connectToDatabase);
 afterAll(async () => {
   await clean();
@@ -72,6 +73,18 @@ describe("sweepOrphanImages", () => {
     expect(result).toMatchObject({ examined: 1, kept: 1, destroyed: [] });
     expect(provider.destroyed).toEqual([]);
     expect(await pendingIds()).toEqual([]);
+  });
+
+  it("keeps the picture of a custom order item, and destroys an order-item upload no order line shows", async () => {
+    const used = "mimora/store/order-items/used";
+    await OrderLineModel.create({ orderId: new mongoose.Types.ObjectId(), lineNumber: 1, kind: "CUSTOM", productName: "Gift card", quantity: 1, unitPrice: toMoney("1.00"), lineTotal: toMoney("1.00"), imageUrl: image(used).secureUrl, imagePublicId: used });
+    await pending(used, ago(40));
+    await pending("mimora/store/order-items/abandoned", ago(30));
+
+    const result = await sweepOrphanImages(NOW);
+
+    expect(result).toMatchObject({ examined: 2, kept: 1, destroyed: ["mimora/store/order-items/abandoned"], failed: [] });
+    expect(provider.destroyed).toEqual(["mimora/store/order-items/abandoned"]);
   });
 
   it("leaves a young upload alone, destroying nothing and keeping the row", async () => {
