@@ -286,7 +286,7 @@ async function seed(f, http) {
       name: p.name, description: p.description, slug: p.slug, categoryId: catId[p.category], collectionIds: p.collections.map((s) => colId[s]),
       ...(p.brand ? { brandId: brandId[p.brand] } : {}), ...(p.sizeGuide !== undefined ? { sizeGuide: sgId[p.sizeGuide] } : {}),
       images: p.images.map(img), optionAxes: p.axes, attributes: p.specs,
-      seoTitle: L(`${p.name.en} | ${storeName.en}`, `${p.name.ar} | ${storeName.ar}`), seoDescription: L(p.description.en.slice(0, 150), p.description.ar.slice(0, 150)), order: index,
+      seoTitle: L(`${p.name.en} | ${storeName.en}`, `${p.name.ar} | ${storeName.ar}`), seoDescription: L(p.description.en.slice(0, 150), p.description.ar.slice(0, 150)),
     };
     const existing = (await http.listAll("/products")).find((x) => x.slug === p.slug);
     let product;
