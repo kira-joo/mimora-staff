@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import mongoose from "mongoose";
+import { test } from "vitest";
 import { correctGiftBoxes } from "./correct-ord-000002-gift-boxes.mjs";
 
 const { MongoClient, ObjectId } = mongoose.mongo;
 const orderId = new ObjectId("6b0aae68d15982516212f7c8");
 const testUri = process.env.GIFT_BOX_TEST_URI;
 
-test("the one-order correction is atomic, audited, and cannot be repeated", { skip: !testUri }, async () => {
+test.skipIf(!testUri)("the one-order correction is atomic, audited, and cannot be repeated", async () => {
   assert.match(testUri, /^mongodb:\/\/(localhost|127\.0\.0\.1):/);
   const client = new MongoClient(testUri);
   const db = client.db(`mimora_test_gift_boxes_${process.pid}`);
