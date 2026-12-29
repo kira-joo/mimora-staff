@@ -51,10 +51,11 @@ export class PaymentProofSchema {
       },
       { _id: false }
     ),
-    // Every receipt has its file; only a payment staff recorded themselves has none.
+    // Every receipt has its file; only a payment staff recorded themselves has none. Mongoose takes a function here and the
+    // toolkit passes it through, but `MongoFieldOptions.required` is typed as a plain boolean — hence the cast.
     required: function (this: { source?: string }) {
       return this.source !== "STAFF";
-    },
+    } as unknown as boolean,
   })
   asset?: { publicId: string; format: string; bytes: number; mimeType: string; filename: string };
 
