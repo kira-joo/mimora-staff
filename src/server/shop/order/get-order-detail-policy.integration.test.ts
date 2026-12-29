@@ -84,6 +84,16 @@ describe("the customer's order payment view", () => {
     expect(JSON.stringify(view)).not.toContain("publicId"); // never the receipt itself
   });
 
+  it("a payment staff recorded without a receipt counts as received, but is not listed as a receipt — nor is its note sent", async () => {
+    const order = await seedOrder({ paymentStatus: "PARTIALLY_PAID", received: "50" });
+    await PaymentProofModel.create({ orderId: order._id, submittedAt: new Date(), source: "STAFF", method: "CASH", note: "internal note", status: "VERIFIED", amountVerified: toMoney("50") });
+
+    const view = (await detail(order.orderNumber)).payment;
+
+    expect(view).toMatchObject({ status: "PARTIALLY_PAID", amountReceived: "50.00", remainingBalance: "160.00", proofs: [] });
+    expect(JSON.stringify(view)).not.toContain("internal note");
+  });
+
   it("a fully paid order shows no destination, and no outstanding amount", async () => {
     const order = await seedOrder({ paymentStatus: "VERIFIED", received: "210" });
     const view = (await detail(order.orderNumber)).payment;

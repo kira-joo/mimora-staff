@@ -1,5 +1,12 @@
 import { MethodType, type Endpoint, type PaginatedResponse } from "@kira-joo/frontend-toolkit-core";
 import type { PolicyPaymentFields } from "src/api/orders.endpoints";
+import type { ManualPaymentMethod } from "src/server/engines/payment-policy/manual-payment";
+
+export interface RecordPaymentBody {
+  method: ManualPaymentMethod;
+  amount: string;
+  note?: string;
+}
 
 /** One payment awaiting review, as GET /admin/payments/queue answers it (wire types). */
 export interface PaymentQueueItem extends Partial<PolicyPaymentFields> {
@@ -41,6 +48,17 @@ export const verifyPaymentEndpoint: Endpoint<{
   returnType: unknown;
 }> = {
   url: `${ADMIN}/orders/:id/payment/verify`,
+  methodType: MethodType.PUT,
+};
+
+/** A payment staff confirm themselves, with no receipt: cash, or money they saw arrive. Needs an `Idempotency-Key` header. */
+export const recordPaymentEndpoint: Endpoint<{
+  params: { id: string };
+  /** `amount` is a decimal string, at most what is still unpaid. `note` is staff-only, and required when `method` is OTHER. */
+  body: RecordPaymentBody;
+  returnType: unknown;
+}> = {
+  url: `${ADMIN}/orders/:id/payment/record`,
   methodType: MethodType.PUT,
 };
 

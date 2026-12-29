@@ -78,6 +78,8 @@ export interface OrderTimelineEntry {
   /** The staff member's name, resolved server-side from `actorId` — absent for non-staff actors and for a removed account. */
   actorName?: string;
   reason?: string;
+  /** Free-form facts of the event. Read here only for a payment staff recorded without a receipt. */
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -87,7 +89,7 @@ export interface OrderTimelineEntry {
  */
 export interface PolicyPaymentFields {
   policy: "DEPOSIT_50_V1";
-  /** The sum of the receipts staff verified. */
+  /** The sum of the receipts staff verified and the payments they recorded themselves. */
   amountReceived: string;
   /** `max(total − amountReceived, 0)` — the customer is expected to transfer it before shipping; staff are never blocked on it. */
   remainingBalance: string;
@@ -107,6 +109,10 @@ export interface OrderPaymentProofRow {
   reviewedAt?: string;
   reviewedBy?: string;
   rejectionReason?: string;
+  /** `STAFF`: recorded by staff without a receipt, with how it was paid and their note. Absent on a customer's receipt. */
+  source?: "STAFF";
+  method?: string;
+  note?: string;
 }
 
 /** One payment-proof submission. Only sent to a caller holding Payment.verify, and kept after it is verified or rejected. */
@@ -119,8 +125,12 @@ export interface OrderPaymentProof {
   reviewedAt?: string;
   reviewedByName?: string;
   rejectionReason?: string;
-  filename: string;
-  mimeType: string;
+  /** `STAFF`: recorded by staff without a receipt — no file, no link; `method` and `note` instead. */
+  source?: "STAFF";
+  method?: string;
+  note?: string;
+  filename?: string;
+  mimeType?: string;
   /** Minted per request and short-lived (5 minutes) — never cached or stored. */
   signedUrl?: string;
   /** Private file storage is not configured, so no link could be minted. */

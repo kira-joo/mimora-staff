@@ -355,7 +355,7 @@ describe("confirming and handing over", () => {
     const order = await seedOrder({ total: "1470.00", paymentStatus: "AWAITING_PAYMENT" });
     const error = await advance(order._id, "CONFIRMED").catch((caught) => caught);
     expect(error).toBeInstanceOf(ConflictError);
-    expect(error.message).toBe("No payment has been verified yet — verify a receipt before confirming.");
+    expect(error.message).toBe("No payment has been verified yet — verify a receipt or record a payment before confirming.");
     expect((await reload(order._id))?.status).toBe("PLACED");
   });
 

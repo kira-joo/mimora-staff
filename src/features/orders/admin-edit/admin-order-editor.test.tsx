@@ -1,18 +1,26 @@
+import { AuthUserProvider } from "@kira-joo/frontend-toolkit-core";
+import { DialogProvider } from "@kira-joo/frontend-toolkit-tailwind/dialog";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { CustomPermission } from "src/common/authorization/authorization-registry";
+import { DIALOG_LABELS } from "src/common/config/dialog-labels.constant";
 import { StoreFormatProvider } from "src/common/format/store-format";
-import { customLine, editable, line } from "./admin-edit-fixtures";
+import { customLine, editable, line, payment } from "./admin-edit-fixtures";
 import { AdminOrderEditor } from "./admin-order-editor";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/orders/x/edit" }));
 
-const render = (order = editable()) =>
+const render = (order = editable(), permissions: string[] = []) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <StoreFormatProvider currency="EGP" timeZone="Africa/Cairo">
-        <AdminOrderEditor editable={order} onReload={async () => undefined} />
-      </StoreFormatProvider>
+      <AuthUserProvider user={{ _id: "u1", roles: [{ name: "Staff", grantsAll: false, permissions }] }}>
+        <DialogProvider labels={DIALOG_LABELS}>
+          <StoreFormatProvider currency="EGP" timeZone="Africa/Cairo">
+            <AdminOrderEditor editable={order} onReload={async () => undefined} />
+          </StoreFormatProvider>
+        </DialogProvider>
+      </AuthUserProvider>
     </QueryClientProvider>
   );
 
@@ -170,5 +178,23 @@ describe("AdminOrderEditor — custom items", () => {
     expect(customPart).not.toContain("Catalogue price");
     expect(customPart).not.toContain("Set the unit price by hand");
     expect(customPart).not.toContain("SKU");
+  });
+});
+
+describe("AdminOrderEditor — recording a payment", () => {
+  const verify = [CustomPermission.PAYMENT_VERIFY];
+  const at = (paymentStatus: string) => editable({ policy: "DEPOSIT_50_V1", paymentStatus, payment: payment({ paymentStatus }) });
+
+  it("offers Record payment while money is owed, to staff who can verify payments", () => {
+    expect(render(at("AWAITING_PAYMENT"), verify)).toContain("Record payment");
+    expect(render(at("PARTIALLY_PAID"), verify)).toContain("Record payment");
+    expect(render(at("AWAITING_PAYMENT"))).not.toContain("Record payment");
+    expect(render(at("VERIFIED"), verify)).not.toContain("Record payment");
+  });
+
+  it("sends staff to the order page while a receipt waits for review", () => {
+    const html = render(at("SUBMITTED"), verify);
+    expect(html).not.toContain("Record payment");
+    expect(html).toContain("A receipt is waiting for review");
   });
 });

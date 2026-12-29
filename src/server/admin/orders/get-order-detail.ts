@@ -8,6 +8,7 @@ import { privateAssets } from "../../core/assets/asset-providers";
 import { PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS } from "../../core/assets/upload-policies";
 import { isCustomLine } from "../../commerce/is-custom-line";
 import { resolveLineProducts } from "./resolve-line-products";
+import type { PaymentProofSchema } from "../../commerce/payment-proof.schema";
 import type { WithTimestamps } from "../../core/with-timestamps";
 
 export interface OrderDetailOptions {
@@ -30,8 +31,12 @@ export interface PaymentProofView {
   reviewedAt?: Date;
   reviewedByName?: string;
   rejectionReason?: string;
-  filename: string;
-  mimeType: string;
+  /** `STAFF`: a payment staff recorded without a receipt, with how it was paid and their note. It has no file, so none of the four fields below. */
+  source?: "STAFF";
+  method?: string;
+  note?: string;
+  filename?: string;
+  mimeType?: string;
   /** Short-lived (`PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS`). Absent only when private file storage is not configured. */
   signedUrl?: string;
   signedUrlUnavailable?: true;
@@ -139,6 +144,7 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
             reviewedAt: proof.reviewedAt,
             reviewedBy: proof.reviewedBy?.toString(),
             rejectionReason: proof.rejectionReason,
+            ...recordedByStaff(proof),
           })),
         }
       : order.payment,
@@ -181,12 +187,18 @@ export async function getOrderDetailAdmin(orderId: string, options: OrderDetailO
   };
 }
 
+/** What only a payment recorded by staff carries; nothing for a customer's receipt, whose shape is unchanged. */
+function recordedByStaff(proof: Pick<PaymentProofSchema, "source" | "method" | "note">): Pick<PaymentProofView, "source" | "method" | "note"> {
+  if (proof.source !== "STAFF") return {};
+  return { source: "STAFF", method: proof.method, ...(proof.note ? { note: proof.note } : {}) };
+}
+
 async function toProofViews(
   proofs: Awaited<ReturnType<typeof paymentProofRepository.findAll>>,
   staffName: Map<string, string>
 ): Promise<PaymentProofView[]> {
   let assets: ReturnType<typeof privateAssets> | undefined;
-  if (proofs.length > 0) {
+  if (proofs.some((proof) => proof.asset)) {
     try {
       assets = privateAssets();
     } catch (error) {
@@ -204,10 +216,15 @@ async function toProofViews(
     reviewedAt: proof.reviewedAt,
     reviewedByName: proof.reviewedBy ? staffName.get(proof.reviewedBy.toString()) : undefined,
     rejectionReason: proof.rejectionReason,
-    filename: proof.asset.filename,
-    mimeType: proof.asset.mimeType,
-    ...(assets
-      ? { signedUrl: assets.signedUrl({ publicId: proof.asset.publicId, format: proof.asset.format }, PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS) }
-      : { signedUrlUnavailable: true as const }),
+    ...recordedByStaff(proof),
+    ...(proof.asset
+      ? {
+          filename: proof.asset.filename,
+          mimeType: proof.asset.mimeType,
+          ...(assets
+            ? { signedUrl: assets.signedUrl({ publicId: proof.asset.publicId, format: proof.asset.format }, PAYMENT_PROOF_SIGNED_URL_TTL_SECONDS) }
+            : { signedUrlUnavailable: true as const }),
+        }
+      : {}),
   }));
 }

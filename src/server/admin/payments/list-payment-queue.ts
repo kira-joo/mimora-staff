@@ -85,7 +85,8 @@ export async function listPaymentQueue(query: ListPaymentQueueQueryDto, now: Dat
         verificationWindowMinutes,
         ...(policyPaymentFields(order.payment, order.total) ?? {}),
         ...(proof ? { pendingProof: { proofId: proof._id.toString(), ...(proof.amountClaimed ? { amountClaimed: proof.amountClaimed.toFixed(2) } : {}), submittedAt: proof.submittedAt } } : {}),
-        proof: proof
+        // The queue holds SUBMITTED rows only, and those are always receipts with a file (a payment staff recorded is born VERIFIED).
+        proof: proof?.asset
           ? {
               proofId: proof._id.toString(),
               submittedAt: proof.submittedAt,

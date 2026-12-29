@@ -96,9 +96,9 @@ describe("submitPaymentProof", () => {
     const proofs = await PaymentProofModel.find({ orderId: order._id }).lean();
     expect(proofs).toHaveLength(1);
     expect(proofs[0]!._id.toString()).toBe(result.proofId);
-    expect(proofs[0]!.asset.publicId).toBe("payment-proofs/abc");
-    expect(proofs[0]!.asset.mimeType).toBe("image/jpeg");
-    expect(proofs[0]!.asset.filename).toBe("receipt.jpg");
+    expect(proofs[0]!.asset!.publicId).toBe("payment-proofs/abc");
+    expect(proofs[0]!.asset!.mimeType).toBe("image/jpeg");
+    expect(proofs[0]!.asset!.filename).toBe("receipt.jpg");
     expect(proofs[0]!.status).toBe("SUBMITTED");
 
     const updatedOrder = await OrderModel.findById(order._id).lean();
@@ -194,7 +194,7 @@ describe("submitPaymentProof", () => {
     expect(history[0]!.status).toBe("REJECTED");
     expect(history[0]!.rejectionReason).toBe("Amount does not match");
     expect(history[1]!.status).toBe("SUBMITTED");
-    expect(history[1]!.asset.filename).toBe("second.jpg");
+    expect(history[1]!.asset!.filename).toBe("second.jpg");
   });
 
   it("leaves the database unchanged when the Cloudinary upload fails", async () => {

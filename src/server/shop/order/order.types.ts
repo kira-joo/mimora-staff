@@ -154,7 +154,7 @@ export interface OrderPaymentView {
   amountReceived?: string;
   remainingBalance?: string;
   overpaid?: string;
-  /** Every proof the customer submitted, oldest first. `amountVerified` is what staff counted; `amountClaimed` is only what the customer said. */
+  /** Every receipt the customer submitted, oldest first — a payment staff recorded without a receipt is not listed (it counts in `amountReceived`). `amountVerified` is what staff counted; `amountClaimed` is only what the customer said. */
   proofs?: OrderPaymentProofView[];
 }
 

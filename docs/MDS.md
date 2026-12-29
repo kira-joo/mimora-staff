@@ -170,7 +170,7 @@ actor, timestamp and reason; customer and address snapshot; notes.
 **Nothing on this screen is re-derived from current catalog data.** Renaming a
 product or changing a price must never alter a historical order.
 
-### 6.4 Payments queue
+### 6.4 Payments queue and payments without a receipt
 
 For Wallet and InstaPay transfers: the uploaded proof, the expected amount, the
 destination the customer was shown, and verify / reject-with-reason.
@@ -179,6 +179,18 @@ destination the customer was shown, and verify / reject-with-reason.
 per request, inside the same handler that already checked the permission. An
 unguessable URL is obscurity, not access control — URLs leak through history,
 referrers, screenshots and forwarded messages.
+
+**Record payment** covers money that came with no receipt: cash, or a transfer
+staff saw arrive. It sits in the order's Payment panel and at the top of the order
+editor, for staff holding `Payment.verify`. Staff say how it was paid (cash,
+InstaPay, Vodafone Cash, bank transfer, card, other with a note) and how much, up
+to what is still unpaid. It writes a `PaymentProof` row already VERIFIED
+(`source: "STAFF"`, no file), so `Order.payment.amountReceived` stays the one sum of
+verified rows. It is refused while a receipt waits for review (the same money could
+be counted twice), on a fully paid or refunded payment, and on a cancelled order.
+`Order.payment.method` keeps what the customer chose at checkout, and checkout still
+does not offer cash. The customer sees the new balance and status, never the row or
+the staff note.
 
 ---
 
@@ -549,7 +561,7 @@ unexercised security machinery is how a misconfiguration goes unnoticed.
 ### 11.3 `/api/admin/**` — staff JWT + permissions, never cached
 
 Full CRUD for every entity in §8, plus the action endpoints: order status
-transitions, cancel, reject, payment verify/reject/refund, return approve/reject/
+transitions, cancel, reject, payment verify/record/reject/refund, return approve/reject/
 receive, stock adjust, bulk stock adjust, **`POST /catalog/publish`**, variant
 bulk upsert, product reorder, review moderate, permission sync, staff invite,
 theme preview and save.

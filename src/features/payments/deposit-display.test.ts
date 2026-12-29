@@ -51,7 +51,7 @@ describe("confirmableOf / confirmGateNote", () => {
   it("with nothing verified, shows a short neutral hint that a receipt must be verified first — never a deposit or an amount", () => {
     expect(confirmableOf(stamped(), "1470.00")).toEqual({ confirmable: false });
     const note = confirmGateNote(stamped(), "1470.00")!;
-    expect(note).toBe("Verify a receipt before confirming.");
+    expect(note).toBe("Verify a receipt or record a payment before confirming.");
     expect(note).not.toMatch(/deposit|EGP/i);
   });
   it("says nothing and gates nothing for a legacy order", () => {

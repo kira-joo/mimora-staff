@@ -8,7 +8,7 @@ import type { OrderPaymentView } from "./order.types";
 const PAYABLE_STATUSES: ReadonlySet<OrderSchema["payment"]["status"]> = new Set(["AWAITING_PAYMENT", "SUBMITTED", "REJECTED", "PARTIALLY_PAID"]);
 
 /** The proof fields a customer is shown — never the receipt itself. */
-export type ProofForCustomerView = Pick<PaymentProofSchema, "submittedAt" | "status" | "amountClaimed" | "amountVerified" | "reviewedAt" | "rejectionReason">;
+export type ProofForCustomerView = Pick<PaymentProofSchema, "submittedAt" | "source" | "status" | "amountClaimed" | "amountVerified" | "reviewedAt" | "rejectionReason">;
 
 /**
  * The customer-facing payment block of an order. `rejectionReason` is present
@@ -34,7 +34,10 @@ export function buildPaymentView(payment: OrderSchema["payment"], total: Money, 
   const policy = policyPaymentFields(payment, total);
   if (policy) {
     Object.assign(view, policy);
-    view.proofs = [...proofs]
+    // `proofs` is the history of receipts the CUSTOMER sent. A payment staff recorded without one is not theirs to recognise
+    // there; it reaches them where money belongs — in `amountReceived`, the balance and the status.
+    view.proofs = proofs
+      .filter((proof) => proof.source !== "STAFF")
       .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())
       .map((proof) => ({
         submittedAt: proof.submittedAt,

@@ -1,7 +1,7 @@
 import { ConflictError } from "@kira-joo/backend-toolkit-core";
 import { toMoney } from "@kira-joo/toolkit-common";
 import { describe, expect, it } from "vitest";
-import { assertPaymentTransition, assertTransition, canTransitionPayment, paymentAllowsTransition } from "./order-state-machine";
+import { assertPaymentTransition, assertRecordedPaymentTransition, assertTransition, canRecordPayment, canTransitionPayment, paymentAllowsTransition } from "./order-state-machine";
 import type { OrderStatus, PaymentStatus } from "./order-state.types";
 
 const policy = (received: string, total = "1470") => ({ amountReceived: toMoney(received), total: toMoney(total) });
@@ -12,7 +12,7 @@ describe("assertTransition — an order placed under the payment policy", () => 
       expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus, policy: policy("0") })).toThrow(ConflictError);
     }
     expect(() => assertTransition({ from: "PLACED", to: "CONFIRMED", mode: "DELIVERY", paymentStatus: "SUBMITTED", policy: policy("0") })).toThrow(
-      "No payment has been verified yet — verify a receipt before confirming."
+      "No payment has been verified yet — verify a receipt or record a payment before confirming."
     );
   });
 
@@ -125,5 +125,49 @@ describe("payment transitions", () => {
   it("assertPaymentTransition honours the policy flag", () => {
     expect(() => assertPaymentTransition("PARTIALLY_PAID", "REFUNDED", undefined, true)).not.toThrow();
     expect(() => assertPaymentTransition("PARTIALLY_PAID", "REFUNDED")).toThrow(/cannot move/);
+  });
+});
+
+describe("payments staff record without a receipt", () => {
+  const all: PaymentStatus[] = ["NOT_REQUIRED", "AWAITING_PAYMENT", "SUBMITTED", "PARTIALLY_PAID", "VERIFIED", "REJECTED", "REFUNDED"];
+  const allowed = (policy: boolean) =>
+    all.flatMap((from) => all.filter((to) => {
+      try {
+        assertRecordedPaymentTransition(from, to, policy);
+        return true;
+      } catch {
+        return false;
+      }
+    }).map((to) => `${from}>${to}`));
+
+  it("a payment-policy order: from awaiting, partially paid or rejected, to partially paid or verified — and nothing else", () => {
+    expect(allowed(true)).toEqual([
+      "AWAITING_PAYMENT>PARTIALLY_PAID", "AWAITING_PAYMENT>VERIFIED",
+      "PARTIALLY_PAID>PARTIALLY_PAID", "PARTIALLY_PAID>VERIFIED",
+      "REJECTED>PARTIALLY_PAID", "REJECTED>VERIFIED",
+    ]);
+  });
+
+  it("a legacy order is settled as a whole: only to verified", () => {
+    expect(allowed(false)).toEqual(["AWAITING_PAYMENT>VERIFIED", "REJECTED>VERIFIED"]);
+  });
+
+  it("says why it refuses", () => {
+    expect(() => assertRecordedPaymentTransition("SUBMITTED", "VERIFIED", true)).toThrow(/receipt is waiting for review/);
+    expect(() => assertRecordedPaymentTransition("VERIFIED", "VERIFIED", true)).toThrow(/already fully paid/);
+    expect(() => assertRecordedPaymentTransition("REFUNDED", "VERIFIED", true)).toThrow(/refunded/);
+  });
+
+  it("canRecordPayment answers the same question, and never for a cancelled order", () => {
+    expect(all.filter((paymentStatus) => canRecordPayment({ status: "PLACED", paymentStatus, policy: true }))).toEqual(["AWAITING_PAYMENT", "PARTIALLY_PAID", "REJECTED"]);
+    expect(all.filter((paymentStatus) => canRecordPayment({ status: "PLACED", paymentStatus, policy: false }))).toEqual(["AWAITING_PAYMENT", "REJECTED"]);
+    expect(all.some((paymentStatus) => canRecordPayment({ status: "CANCELLED", paymentStatus, policy: true }))).toBe(false);
+    // Cash is often collected at hand-over, so a delivered order can still be settled.
+    expect(canRecordPayment({ status: "DELIVERED", paymentStatus: "PARTIALLY_PAID", policy: true })).toBe(true);
+  });
+
+  it("verifying a receipt still needs a receipt: neither receipt map gained an edge out of AWAITING_PAYMENT", () => {
+    expect(canTransitionPayment("AWAITING_PAYMENT", "VERIFIED")).toBe(false);
+    expect(canTransitionPayment("AWAITING_PAYMENT", "VERIFIED", true)).toBe(false);
   });
 });

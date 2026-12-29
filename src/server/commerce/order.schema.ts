@@ -342,7 +342,8 @@ export class OrderSchema {
          * `depositRequired` is LEGACY: orders placed under the first (50% deposit) version carry it; it is no longer
          * written or read for any logic, and no migration removes it.
          * `amountReceived` is always the Decimal sum of this order's VERIFIED proofs' `amountVerified`, rewritten in
-         * the transaction that changes a proof — never `$inc` on a double.
+         * the transaction that changes a proof — never `$inc` on a double. A payment staff recorded without a receipt is
+         * a VERIFIED row there too (`source: "STAFF"`), so it is part of the same sum.
          */
         policy: { type: String, required: false },
         depositRequired: moneyDoubleField(),

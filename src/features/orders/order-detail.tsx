@@ -18,7 +18,7 @@ import { TrackingPanel } from "./tracking-panel";
 import { OrderPaymentActions } from "src/features/payments/order-payment-actions";
 import { PaymentProofs } from "src/features/payments/payment-proofs";
 import { DepositPanel } from "src/features/payments/deposit-panel";
-import { depositFieldsOf } from "src/features/payments/deposit-display";
+import { depositFieldsOf, recordedPaymentTimelineLine } from "src/features/payments/deposit-display";
 import { timelineActorLabel, timelineEventLabel } from "./timeline-labels";
 
 /**
@@ -152,6 +152,7 @@ export function OrderRecord({ order, onChanged }: { order: OrderDetail; onChange
                     <p className="text-[13px] text-[var(--st-ink-muted)]">
                       {format.dateTime(entry.at)} · <span dir="auto">{timelineActorLabel(entry)}</span>
                     </p>
+                    {recordedPaymentTimelineLine(entry, format.money) ? <p className="mt-1 text-[13px]">{recordedPaymentTimelineLine(entry, format.money)}</p> : null}
                     {entry.reason ? (
                       <p dir="auto" className="mt-1 text-[13px]">
                         “{entry.reason}”

@@ -12,8 +12,9 @@ import { useActionKeys } from "src/common/feedback/idempotency-key";
 import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { usePermission } from "src/features/auth/use-permission";
-import { canTransitionPayment } from "src/server/engines/order-state/order-state-machine";
+import { canRecordPayment, canTransitionPayment } from "src/server/engines/order-state/order-state-machine";
 import { depositFieldsOf, pendingProofOf, refundCapNote, rejectBody, verifyBody } from "./deposit-display";
+import { RecordPaymentButton, type RecordableOrder } from "./record-payment-button";
 import { refundFormErrors } from "./refund-form";
 import { VerifyAmountDialog } from "./verify-amount-dialog";
 
@@ -27,6 +28,9 @@ import { VerifyAmountDialog } from "./verify-amount-dialog";
  * returned outside the system (D-12): its amount AND its reference (the
  * transfer or receipt number) are required — no pretence of automation — and
  * the server refuses an amount above what remains refundable on the order.
+ *
+ * "Record payment" is the step for money that came without a receipt (`RecordPaymentButton`); it shows only while no
+ * receipt is waiting for review.
  *
  * Verify, reject and refund each carry an Idempotency-Key: one per user
  * action, reused if that same action is retried (see `useActionKeys`).
@@ -46,7 +50,17 @@ export function OrderPaymentActions({ order, onChanged }: { order: OrderDetail; 
   const canVerify = (deposit ? Boolean(pendingProof) : canTransitionPayment(status, "VERIFIED")) && can(CustomPermission.PAYMENT_VERIFY);
   const canReject = (deposit ? Boolean(pendingProof) : canTransitionPayment(status, "REJECTED")) && can(CustomPermission.PAYMENT_REJECT);
   const canRefund = canTransitionPayment(status, "REFUNDED", Boolean(deposit)) && can(CustomPermission.PAYMENT_REFUND);
-  if (!canVerify && !canReject && !canRefund) return null;
+  const recordable: RecordableOrder = {
+    orderId: order._id,
+    orderNumber: order.orderNumber,
+    status: order.status,
+    paymentStatus: status,
+    policy: Boolean(deposit),
+    total: order.total,
+    unpaid: deposit?.remainingBalance ?? order.total,
+  };
+  const canRecord = canRecordPayment(recordable) && can(CustomPermission.PAYMENT_VERIFY);
+  if (!canVerify && !canReject && !canRefund && !canRecord) return null;
 
   async function run(key: string, fingerprint: unknown, call: (headers: Record<string, string>) => Promise<unknown>, success: string) {
     setPending(key);
@@ -97,6 +111,7 @@ export function OrderPaymentActions({ order, onChanged }: { order: OrderDetail; 
 
   return (
     <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--st-line)] pt-4">
+      <RecordPaymentButton order={recordable} onRecorded={onChanged} disabled={pending !== null} />
       {canVerify ? (
         <CustomButton size="sm" onClick={verify} loading={pending === "verify"} disabled={pending !== null}>
           Verify payment

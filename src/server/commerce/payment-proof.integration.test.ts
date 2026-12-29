@@ -48,11 +48,18 @@ describe("PaymentProof — submission history, distinct from Order.payment's cur
     });
 
     const found = await PaymentProofModel.findById(proof._id).lean();
-    expect(found?.asset.publicId).toBe("proofs/abc123");
+    expect(found?.asset?.publicId).toBe("proofs/abc123");
     // No field on this schema can hold a URL at all — asserting the object's
     // own key set is exactly the four private-reference fields plus the two
     // upload-metadata fields, nothing resembling `secureUrl`/`url`.
     expect(Object.keys(found?.asset ?? {}).sort()).toEqual(["bytes", "filename", "format", "mimeType", "publicId"]);
+  });
+
+  it("a receipt must have its file; only a payment staff recorded may have none", async () => {
+    const order = await seedOrder();
+    const row = { orderId: order._id, submittedAt: new Date(), status: "VERIFIED" as const, amountVerified: toMoney("10.00") };
+    await expect(PaymentProofModel.create(row)).rejects.toThrow(/asset/);
+    await expect(PaymentProofModel.create({ ...row, source: "STAFF", method: "CASH" })).resolves.toMatchObject({ source: "STAFF", method: "CASH" });
   });
 
   it("a rejected-then-resubmitted proof keeps BOTH rows — the rejected one is not overwritten", async () => {

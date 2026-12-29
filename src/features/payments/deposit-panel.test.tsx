@@ -26,8 +26,8 @@ describe("DepositPanel", () => {
     expect(html).toMatch(/EGP\s970\.00/);
     expect(html).not.toMatch(/deposit/i);
     expect(html).not.toContain("Confirm needs the");
-    expect(html).not.toContain("Verify a receipt before confirming");
-    expect(html).toContain("Proof history");
+    expect(html).not.toContain("before confirming");
+    expect(html).toContain("Payment history");
     expect(html).toContain("Customer says");
     // The balance is a note, never a disabled control.
     expect(html).toContain("before shipping");
@@ -36,7 +36,7 @@ describe("DepositPanel", () => {
 
   it("with nothing verified, shows the short hint to verify a receipt first", () => {
     const html = render(order({ policy: "DEPOSIT_50_V1", amountReceived: "0.00", remainingBalance: "210.00", overpaid: "0.00", status: "SUBMITTED" }));
-    expect(html).toContain("Verify a receipt before confirming.");
+    expect(html).toContain("Verify a receipt or record a payment before confirming.");
     expect(html).not.toMatch(/deposit/i);
   });
 });

@@ -27,6 +27,7 @@ process.env.MONGODB_DB ??= "store-platform-staff-test";
 process.env.STAFF_JWT_SECRET ??= "test-staff-secret-at-least-32-characters-long";
 
 const putVerify = (await import("./[id]/payment/verify/route")).PUT as RouteHandler;
+const putRecord = (await import("./[id]/payment/record/route")).PUT as RouteHandler;
 const putReject = (await import("./[id]/payment/reject/route")).PUT as RouteHandler;
 const putStatus = (await import("./[id]/status/route")).PUT as RouteHandler;
 const getDetail = (await import("./[id]/route")).GET as RouteHandler;
@@ -184,6 +185,73 @@ describe("PUT /api/admin/orders/:id/payment/verify", () => {
     expect(response.status).toBe(403);
     expect((await PaymentProofModel.findById(proof._id).lean())?.status).toBe("SUBMITTED");
     expect(asNumber((await OrderModel.findById(id).lean())?.payment.amountReceived)).toBe(0);
+  });
+});
+
+describe("PUT /api/admin/orders/:id/payment/record — a payment with no receipt", () => {
+  const record = (id: string, body: Record<string, unknown>, headers?: Record<string, string>) =>
+    call(putRecord, `/api/admin/orders/${id}/payment/record`, { method: "PUT", params: { id }, body, ...(headers ? { headers } : {}) });
+
+  it("cash for the whole order pays it, and the order detail says how, how much and by whom — with no file or link", async () => {
+    const order = await seedOrder({ paymentStatus: "AWAITING_PAYMENT", total: "450.00" });
+    const id = order._id.toString();
+
+    const response = await record(id, { method: "CASH", amount: "450.00", note: "استلمها أحمد" });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).payment.status).toBe("VERIFIED");
+    const detail = await (await call(getDetail, `/api/admin/orders/${id}`, { params: { id } })).json();
+    // The method the customer chose is a snapshot; how the money came is on the payment itself.
+    expect(detail.payment).toMatchObject({ method: "INSTAPAY", status: "VERIFIED", amountReceived: "450.00", remainingBalance: "0.00" });
+    expect(detail.payment.proofs).toEqual([expect.objectContaining({ status: "VERIFIED", source: "STAFF", method: "CASH", note: "استلمها أحمد", amountVerified: "450.00" })]);
+    expect(detail.paymentProofs).toHaveLength(1);
+    expect(detail.paymentProofs[0]).toMatchObject({ source: "STAFF", method: "CASH" });
+    for (const key of ["filename", "mimeType", "signedUrl", "signedUrlUnavailable"]) expect(detail.paymentProofs[0]).not.toHaveProperty(key);
+  });
+
+  it("answers 400 naming the field for a bad method, amount or missing note, writing nothing", async () => {
+    const order = await seedOrder({ paymentStatus: "AWAITING_PAYMENT" });
+    const id = order._id.toString();
+    for (const [body, field] of [
+      [{ amount: "100" }, "method"],
+      [{ method: "BITCOIN", amount: "100" }, "method"],
+      [{ method: "CASH" }, "amount"],
+      [{ method: "CASH", amount: 100 }, "amount"],
+      [{ method: "CASH", amount: "0" }, "amount"],
+      [{ method: "CASH", amount: "200.01" }, "amount"],
+      [{ method: "OTHER", amount: "100" }, "note"],
+      [{ method: "OTHER", amount: "100", note: "   " }, "note"],
+    ] as Array<[Record<string, unknown>, string]>) {
+      const response = await record(id, body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect(JSON.stringify(await response.json())).toContain(field);
+    }
+    expect(await PaymentProofModel.countDocuments({ orderId: order._id })).toBe(0);
+    expect((await OrderModel.findById(id).lean())?.payment.status).toBe("AWAITING_PAYMENT");
+  });
+
+  it("a replay with the same Idempotency-Key counts once; the same key with another method is refused", async () => {
+    const order = await seedOrder({ paymentStatus: "AWAITING_PAYMENT" });
+    const id = order._id.toString();
+    const headers = { "Idempotency-Key": crypto.randomUUID() };
+
+    const first = await record(id, { method: "CASH", amount: "50" }, headers);
+    const replay = await record(id, { method: "CASH", amount: "50" }, headers);
+    const other = await record(id, { method: "CARD", amount: "50" }, headers);
+
+    expect([first.status, replay.status]).toEqual([200, 200]);
+    expect(other.status).toBeGreaterThanOrEqual(400);
+    expect(await PaymentProofModel.countDocuments({ orderId: order._id })).toBe(1);
+    expect(asNumber((await OrderModel.findById(id).lean())?.payment.amountReceived)).toBe(50);
+  });
+
+  it("is refused (403) without Payment.verify, writing nothing", async () => {
+    const order = await seedOrder({ paymentStatus: "AWAITING_PAYMENT" });
+    const id = order._id.toString();
+    const clerk = await signInWithPermissions([AppPermission.ORDER.READ, AppPermission.ORDER.READ_ONE, CustomPermission.PAYMENT_REJECT]);
+    const response = await clerk.call(putRecord, `/api/admin/orders/${id}/payment/record`, { method: "PUT", params: { id }, body: { method: "CASH", amount: "50" } });
+    expect(response.status).toBe(403);
+    expect(await PaymentProofModel.countDocuments({ orderId: order._id })).toBe(0);
   });
 });
 

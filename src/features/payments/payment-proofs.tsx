@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { OrderPaymentProof } from "src/api/orders.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { PaymentStatusSignal } from "src/features/status/status-signal";
-import { proofAmountsLine } from "./deposit-display";
+import { proofAmountsLine, recordedPaymentLabel } from "./deposit-display";
 
 /**
  * Every receipt the customer submitted for this order, newest first — and they stay viewable after the payment is
@@ -29,8 +29,9 @@ export function PaymentProofs({ orderNumber, proofs }: { orderNumber: string; pr
 function ProofRow({ orderNumber, proof, latest }: { orderNumber: string; proof: OrderPaymentProof; latest: boolean }) {
   const format = useStoreFormat();
   const [previewFailed, setPreviewFailed] = useState(false);
-  const isImage = proof.mimeType.startsWith("image/");
+  const isImage = proof.mimeType?.startsWith("image/") ?? false;
   const amounts = proofAmountsLine(proof, format.money);
+  const recorded = recordedPaymentLabel(proof);
 
   return (
     <>
@@ -42,7 +43,17 @@ function ProofRow({ orderNumber, proof, latest }: { orderNumber: string; proof: 
       {/* Payment-policy orders only: the claim and what staff verified. Absent on a legacy proof, so nothing renders. */}
       {amounts ? <p className="st-figure text-[13px]">{amounts}</p> : null}
 
-      {proof.signedUrl ? (
+      {recorded ? (
+        // Staff took this payment themselves: there is no file to open, and saying so is not an error.
+        <>
+          <p className="text-[13px]">{recorded}</p>
+          {proof.note ? (
+            <p dir="auto" className="break-words text-[13px]">
+              {proof.note}
+            </p>
+          ) : null}
+        </>
+      ) : proof.signedUrl ? (
         <a href={proof.signedUrl} target="_blank" rel="noopener noreferrer" className="block border border-[var(--st-line)] bg-[var(--st-canvas)]">
           {latest && isImage && !previewFailed ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -64,7 +75,7 @@ function ProofRow({ orderNumber, proof, latest }: { orderNumber: string; proof: 
 
       {proof.reviewedAt ? (
         <p className="text-[13px] text-[var(--st-ink-muted)]">
-          {proof.status === "REJECTED" ? "Rejected" : "Verified"} {format.dateTime(proof.reviewedAt)}
+          {recorded ? "Recorded" : proof.status === "REJECTED" ? "Rejected" : "Verified"} {format.dateTime(proof.reviewedAt)}
           {proof.reviewedByName ? (
             <>
               {" "}

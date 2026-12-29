@@ -119,8 +119,10 @@ A **public** subscribe (footer, checkout) never subscribes anyone — anyone can
 
 Every payment method with `requiresProof` is paid by uploading a receipt, and
 an order on such a method **cannot be shipped, readied for pickup or delivered
-until staff verify that receipt** (`engines/order-state`, `paymentAllowsTransition`).
-So without working uploads these methods take orders that can never ship.
+until staff verify that receipt** (`engines/order-state`, `paymentAllowsTransition`),
+or record the payment themselves without one (**Record payment** on the order: cash,
+or a transfer they saw arrive). So without working uploads every such order has to be
+settled by hand.
 
 What is needed:
 

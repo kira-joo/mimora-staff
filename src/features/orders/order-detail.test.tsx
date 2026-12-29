@@ -128,3 +128,39 @@ describe("OrderRecord — custom items", () => {
     expect((html.match(/data-testid="price-by-staff"/g) ?? []).length).toBe(1);
   });
 });
+
+describe("OrderRecord — a payment without a receipt", () => {
+  const policy = (payment: Partial<OrderDetail["payment"]>) =>
+    order({ total: "450.00", payment: { method: "INSTAPAY", policy: "DEPOSIT_50_V1", status: "AWAITING_PAYMENT", amountReceived: "0.00", remainingBalance: "450.00", overpaid: "0.00", proofs: [], ...payment } });
+  const verify = [CustomPermission.PAYMENT_VERIFY];
+
+  it("offers Record payment while money is owed and no receipt is waiting", () => {
+    expect(render(policy({}), verify)).toContain("Record payment");
+    expect(render(policy({ status: "PARTIALLY_PAID", amountReceived: "200.00", remainingBalance: "250.00" }), verify)).toContain("Record payment");
+    expect(render(policy({ status: "REJECTED" }), verify)).toContain("Record payment");
+  });
+
+  it("does not offer it without Payment.verify, on a paid or cancelled order, or while a receipt waits — then it is Verify payment", () => {
+    expect(render(policy({}))).not.toContain("Record payment");
+    expect(render(policy({ status: "VERIFIED", amountReceived: "450.00", remainingBalance: "0.00" }), verify)).not.toContain("Record payment");
+    expect(render({ ...policy({}), status: "CANCELLED" }, verify)).not.toContain("Record payment");
+    const waiting = render(policy({ status: "SUBMITTED", proofs: [{ proofId: "p1", status: "SUBMITTED", submittedAt: "2026-03-01T11:00:00.000Z", amountClaimed: "450.00" }] }), verify);
+    expect(waiting).not.toContain("Record payment");
+    expect(waiting).toContain("Verify payment");
+  });
+
+  it("a recorded cash payment says how it was paid, who recorded it and the note — with no broken file link", () => {
+    const row = { proofId: "p1", status: "VERIFIED" as const, submittedAt: "2026-03-01T11:00:00.000Z", amountVerified: "450.00", reviewedAt: "2026-03-01T11:00:00.000Z", source: "STAFF" as const, method: "CASH", note: "استلمها أحمد" };
+    const html = render({
+      ...policy({ status: "VERIFIED", amountReceived: "450.00", remainingBalance: "0.00", proofs: [row] }),
+      paymentProofs: [{ ...row, reviewedByName: "Mona" }],
+      timeline: [{ type: "PAYMENT_VERIFIED", at: "2026-03-01T11:00:00.000Z", actorType: "STAFF", actorName: "Mona", metadata: { source: "STAFF", method: "CASH", amountVerified: "450.00" } }],
+    }, verify);
+    expect(html).toContain("Cash · recorded by staff, no receipt");
+    expect(html).toContain("استلمها أحمد");
+    expect(html).toContain("Recorded ");
+    expect(html).toMatch(/Cash · EGP\s450\.00 · no receipt/);
+    expect(html).not.toContain("can&#x27;t be opened");
+    expect(html).not.toContain("Open undefined");
+  });
+});

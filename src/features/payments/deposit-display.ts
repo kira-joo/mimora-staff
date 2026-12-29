@@ -1,6 +1,7 @@
 import { toMoney } from "@kira-joo/toolkit-common";
 import { policyConfirmable } from "src/server/engines/payment-policy/payment-policy";
 import type { PolicyPaymentFields } from "src/api/orders.endpoints";
+import { paymentMethodLabel } from "src/features/status/status-vocabulary";
 import { MONEY_INPUT_MESSAGE, MONEY_INPUT_PATTERN } from "src/common/format/money-input";
 
 /*
@@ -67,7 +68,7 @@ export function depositRows(fields: DepositFields, total: string): DepositRow[] 
 export function confirmGateNote(fields: DepositFields | undefined, total: string): string | undefined {
   const gate = confirmableOf(fields, total);
   if (!gate || gate.confirmable) return undefined;
-  return "Verify a receipt before confirming.";
+  return "Verify a receipt or record a payment before confirming.";
 }
 
 /**
@@ -121,6 +122,18 @@ export function proofAmountsLine(proof: { amountClaimed?: string; amountVerified
   if (proof.amountClaimed) parts.push(`Customer says ${money(proof.amountClaimed)}`);
   if (proof.amountVerified) parts.push(`verified ${money(proof.amountVerified)}`);
   return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** How a payment staff recorded themselves reads in the history, e.g. "Cash · recorded by staff, no receipt". Nothing for a customer's receipt. */
+export function recordedPaymentLabel(row: { source?: string; method?: string }): string | undefined {
+  return row.source === "STAFF" ? `${paymentMethodLabel(row.method ?? "OTHER")} · recorded by staff, no receipt` : undefined;
+}
+
+/** The timeline's extra line for such a payment, from the event's metadata. Any other event has none. */
+export function recordedPaymentTimelineLine(entry: { type: string; metadata?: Record<string, unknown> }, money: MoneyFormat): string | undefined {
+  const { source, method, amountVerified } = entry.metadata ?? {};
+  if (entry.type !== "PAYMENT_VERIFIED" || source !== "STAFF" || typeof method !== "string" || typeof amountVerified !== "string") return undefined;
+  return `${paymentMethodLabel(method)} · ${money(amountVerified)} · no receipt`;
 }
 
 /** The message under "Refund" for a payment-policy order: refunds are capped at what was actually received. */

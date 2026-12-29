@@ -322,6 +322,52 @@ const ALLOWED_POLICY_PAYMENT_TRANSITIONS: Readonly<Record<PaymentStatus, readonl
   REFUNDED: [],
 };
 
+/**
+ * The edges a payment STAFF record without a receipt can take (`admin/payments/record-payment.ts`). A map of its own, so
+ * that verifying a receipt still needs a receipt: neither map above gains an edge out of AWAITING_PAYMENT.
+ *
+ * SUBMITTED has none on purpose. A receipt is waiting for review and may be proof of the very same money, so it is
+ * verified or rejected first — otherwise one transfer could be counted twice. PARTIALLY_PAID → PARTIALLY_PAID is a real
+ * step here: another part payment that still does not cover the total.
+ *
+ * A legacy order is settled as a whole, so its only target is VERIFIED; a legacy COD order (NOT_REQUIRED) already has
+ * its own "Verify payment" step, which never needed a receipt.
+ */
+const ALLOWED_RECORDED_PAYMENT_TRANSITIONS: Readonly<Record<"policy" | "legacy", Readonly<Record<PaymentStatus, readonly PaymentStatus[]>>>> = {
+  policy: {
+    NOT_REQUIRED: [],
+    AWAITING_PAYMENT: ["PARTIALLY_PAID", "VERIFIED"],
+    SUBMITTED: [],
+    PARTIALLY_PAID: ["PARTIALLY_PAID", "VERIFIED"],
+    REJECTED: ["PARTIALLY_PAID", "VERIFIED"],
+    VERIFIED: [],
+    REFUNDED: [],
+  },
+  legacy: {
+    NOT_REQUIRED: [],
+    AWAITING_PAYMENT: ["VERIFIED"],
+    SUBMITTED: [],
+    PARTIALLY_PAID: [],
+    REJECTED: ["VERIFIED"],
+    VERIFIED: [],
+    REFUNDED: [],
+  },
+};
+
+/** Whether staff may record a payment without a receipt on this order at all — the console's button and the API ask the same question. */
+export function canRecordPayment(order: { status: OrderStatus; paymentStatus: PaymentStatus; policy: boolean }): boolean {
+  return order.status !== "CANCELLED" && ALLOWED_RECORDED_PAYMENT_TRANSITIONS[order.policy ? "policy" : "legacy"][order.paymentStatus].length > 0;
+}
+
+export function assertRecordedPaymentTransition(from: PaymentStatus, to: PaymentStatus, policy: boolean): void {
+  if (ALLOWED_RECORDED_PAYMENT_TRANSITIONS[policy ? "policy" : "legacy"][from].includes(to)) return;
+  if (from === "SUBMITTED") throw new ConflictError("A receipt is waiting for review — verify or reject it before recording another payment.");
+  if (from === "VERIFIED") throw new ConflictError("This order is already fully paid.");
+  if (from === "REFUNDED") throw new ConflictError("Payment was refunded — no payment can be recorded on this order.");
+  if (from === "NOT_REQUIRED") throw new ConflictError("This order is paid on delivery — use Verify payment.");
+  throw new ConflictError(`Payment cannot move from ${from} to ${to}.`);
+}
+
 export function canTransitionPayment(from: PaymentStatus, to: PaymentStatus, policy = false): boolean {
   return (policy ? ALLOWED_POLICY_PAYMENT_TRANSITIONS : ALLOWED_PAYMENT_TRANSITIONS)[from].includes(to);
 }

@@ -39,14 +39,14 @@ export function paymentSummary(input: { total: Money; amountReceived: Money }): 
 /**
  * The one confirmation rule for a stamped order (payment-status refusals such as REFUNDED are the state machine's):
  * staff have verified SOME money, or there is nothing to pay. No percentage, no minimum, no remaining-balance check.
- * `amountReceived` only grows when staff verify a receipt, so an uploaded-but-unverified receipt never counts.
+ * `amountReceived` only grows when staff verify a receipt or record a payment themselves, so an uploaded-but-unverified receipt never counts.
  */
 export function policyConfirmable(input: { amountReceived: Money; total: Money }): boolean {
   return toMoney(input.amountReceived).greaterThan(0) || !toMoney(input.total).greaterThan(0);
 }
 
 /** The customer/staff-facing sentence for a refused confirmation. */
-export const NO_VERIFIED_PAYMENT_MESSAGE = "No payment has been verified yet — verify a receipt before confirming.";
+export const NO_VERIFIED_PAYMENT_MESSAGE = "No payment has been verified yet — verify a receipt or record a payment before confirming.";
 
 /**
  * The payment status a stamped order has, derived from what staff have verified — never from what a customer says.

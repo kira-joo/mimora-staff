@@ -119,6 +119,10 @@ const PAYMENT_METHOD_LABEL: Record<string, string> = {
   INSTAPAY: "InstaPay",
   VODAFONE_CASH: "Vodafone Cash",
   WALLET_TRANSFER: "Wallet transfer",
+  CASH: "Cash",
+  BANK_TRANSFER: "Bank transfer",
+  CARD: "Card",
+  OTHER: "Other",
 };
 
 export function paymentMethodLabel(method: string): string {

@@ -8,6 +8,7 @@ import { outboundNotifier } from "../core/notifications";
 import { connectToDatabase } from "../core/db/connect";
 import { NotificationSettingsModel } from "../fulfilment/notification-settings.schema";
 import { StoreProfileModel } from "../content/store-profile.schema";
+import { recordPayment } from "../admin/payments/record-payment";
 import { verifyPayment } from "../admin/payments/verify-payment";
 import { transitionOrderStatus } from "../admin/orders/transition-order-status";
 import { settleBackgroundWork } from "./after-response";
@@ -131,6 +132,19 @@ describe("payment-policy emails", () => {
     await settleBackgroundWork();
 
     expect(sendSpy.mock.calls[0]![0].body).toMatch(/paid in full/i);
+  });
+
+  it("a payment staff recorded without a receipt sends the same email — and never the staff note", async () => {
+    await enable("PAYMENT_VERIFIED");
+    const order = await seedOrder({ paymentStatus: "AWAITING_PAYMENT" });
+
+    await recordPayment({ orderId: order._id.toString(), staffId, method: "CASH", amount: "50", note: "internal note", now: new Date() });
+    await settleBackgroundWork();
+
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    const body = sendSpy.mock.calls[0]![0].body;
+    expect(body).toContain("50.00 of your payment");
+    expect(body).not.toContain("internal note");
   });
 
   it("order confirmed: the payment was verified, and the balance (if any) is to be transferred before shipping", async () => {

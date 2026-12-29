@@ -10,10 +10,14 @@ import {
   getAdminEditableOrderEndpoint, previewAdminEditEndpoint, saveAdminEditEndpoint, type AdminEditQuote, type AdminEditableOrder,
 } from "src/api/order-admin-edit.endpoints";
 import { useActionKeys } from "src/common/feedback/idempotency-key";
+import { CustomPermission } from "src/common/authorization/authorization-registry";
 import { AppRoute } from "src/common/routes/app-route";
+import { usePermission } from "src/features/auth/use-permission";
+import { RecordPaymentButton, type RecordableOrder } from "src/features/payments/record-payment-button";
 import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/status-signal";
 import { ORDER_STATUS } from "src/features/status/status-vocabulary";
 import type { PaymentStatus } from "src/api/orders.endpoints";
+import { canRecordPayment } from "src/server/engines/order-state/order-state-machine";
 import { runPreview, runSave, savedMessage, type EditFailure, type EditTransport } from "./admin-edit-flow";
 import { editorDraftFromEditable, isDirty, reasonOf, toRequestDraft, validateDraft, type EditorDraft, type FieldErrors } from "./admin-edit-model";
 import { ContactSection, DiscountSection, FulfilmentSection, GiftWrapSection, MessagesSection, ReasonSection } from "./details-sections";
@@ -173,6 +177,11 @@ export function AdminOrderEditor({ editable, onReload }: { editable: AdminEditab
       <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 border border-[var(--st-line)] bg-[var(--st-surface)] px-5 py-3">
         <span className="flex flex-col"><span className="text-[13px] text-[var(--st-ink-muted)]">Order status</span><OrderStatusSignal status={base.status} /></span>
         <span className="flex flex-col"><span className="text-[13px] text-[var(--st-ink-muted)]">Payment</span><PaymentStatusSignal status={base.paymentStatus as PaymentStatus} /></span>
+        <EditorPayment editable={base} dirty={dirty} disabled={locked || stale} onRecorded={async () => {
+          // The order moved, so this form's revision is spent: mark every cached view stale and start again from the fresh order.
+          void queryClient.invalidateQueries({ refetchType: "none" });
+          await onReload();
+        }} />
       </div>
 
       {!base.stockAdjusts ? (
@@ -231,6 +240,34 @@ export function AdminOrderEditor({ editable, onReload }: { editable: AdminEditab
         </aside>
       </div>
     </PageShell>
+  );
+}
+
+/**
+ * Recording a payment from the editor. It is its own action, saved at once and never part of the draft — and it changes
+ * the order's version, which would refuse the draft's save. So it waits until there are no unsaved changes.
+ */
+function EditorPayment({ editable, dirty, disabled, onRecorded }: { editable: AdminEditableOrder; dirty: boolean; disabled: boolean; onRecorded: () => Promise<void> }) {
+  const can = usePermission();
+  const order: RecordableOrder = {
+    orderId: editable.orderId,
+    orderNumber: editable.orderNumber,
+    status: editable.status,
+    paymentStatus: editable.paymentStatus as PaymentStatus,
+    policy: Boolean(editable.policy),
+    total: editable.current.total,
+    unpaid: editable.payment?.remainingBalance ?? editable.current.total,
+  };
+  if (!can(CustomPermission.PAYMENT_VERIFY)) return null;
+  if (order.paymentStatus === "SUBMITTED") {
+    return <p className="text-[13px] text-[var(--st-ink-muted)]">A receipt is waiting for review — verify or reject it on the order page.</p>;
+  }
+  if (!canRecordPayment(order)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="editor-payment">
+      <RecordPaymentButton order={order} onRecorded={onRecorded} disabled={disabled || dirty} />
+      {dirty ? <p className="text-[13px] text-[var(--st-ink-muted)]">Save or cancel your changes first, then record the payment.</p> : null}
+    </div>
   );
 }
 

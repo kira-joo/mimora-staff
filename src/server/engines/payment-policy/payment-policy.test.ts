@@ -64,7 +64,7 @@ describe("policyConfirmable — some verified money, or nothing to pay; no perce
   });
 
   it("the refusal sentence says to verify a receipt and never mentions a deposit", () => {
-    expect(NO_VERIFIED_PAYMENT_MESSAGE).toBe("No payment has been verified yet — verify a receipt before confirming.");
+    expect(NO_VERIFIED_PAYMENT_MESSAGE).toBe("No payment has been verified yet — verify a receipt or record a payment before confirming.");
   });
 });
 
