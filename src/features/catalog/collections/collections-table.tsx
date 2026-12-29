@@ -3,7 +3,7 @@
 import { requester, useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
 import { CustomButton, RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { useDialog } from "@kira-joo/frontend-toolkit-tailwind/dialog";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { ArrowUpDown, EyeOff, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -11,6 +11,7 @@ import { listCollectionsEndpoint, reorderCollectionsEndpoint, unpublishCollectio
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { ReorderDialog } from "src/components/reorder-dialog";
 import { usePermission } from "src/features/auth/use-permission";
 import { LocalizedNameCell, VISIBILITY_FILTER, VisibilitySignal, displayName } from "../catalog-display";
@@ -42,7 +43,7 @@ export function CollectionsTable() {
   }
 
   return (
-    <FeatureTable<Collection>
+    <LinkedFeatureTable<Collection>
       ref={table}
       endpoint={listCollectionsEndpoint}
       entityName="collections"
@@ -61,7 +62,7 @@ export function CollectionsTable() {
           </RouteButton>
         </div>
       }
-      onRowClick={(row) => router.push(AppRoute.COLLECTION(row._id))}
+      rowHref={(row) => AppRoute.COLLECTION(row._id)}
       emptyMessage="No collections yet"
       emptyDescription="Collections group products across categories — a season, a campaign, a capsule."
       rowActions={[

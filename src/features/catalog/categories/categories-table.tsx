@@ -3,7 +3,7 @@
 import { requester, useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
 import { CustomButton, RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { useDialog } from "@kira-joo/frontend-toolkit-tailwind/dialog";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { ArrowUpDown, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef } from "react";
@@ -11,6 +11,7 @@ import { deleteCategoryEndpoint, listCategoriesEndpoint, updateCategoryEndpoint,
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { LocalizedNameCell, VISIBILITY_FILTER, VisibilitySignal, displayName } from "../catalog-display";
 import { siblingsOf } from "./category-tree";
@@ -48,7 +49,7 @@ export function CategoriesTable() {
   }
 
   return (
-    <FeatureTable<Category>
+    <LinkedFeatureTable<Category>
       ref={table}
       endpoint={listCategoriesEndpoint}
       entityName="categories"
@@ -67,7 +68,7 @@ export function CategoriesTable() {
           </RouteButton>
         </div>
       }
-      onRowClick={(row) => router.push(AppRoute.CATEGORY(row._id))}
+      rowHref={(row) => AppRoute.CATEGORY(row._id)}
       emptyMessage="No categories yet"
       emptyDescription="Every product belongs to a category — create one first."
       rowActions={[

@@ -1,12 +1,12 @@
 "use client";
 
 import { SortOrder } from "@kira-joo/frontend-toolkit-core";
-import { FeatureTable, FeatureFilterType } from "@kira-joo/frontend-toolkit-tailwind/table";
+import { FeatureFilterType } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { ClipboardList } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { listOrdersEndpoint, type OrderListItem } from "src/api/orders.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { OrderStatusSignal, PaymentStatusSignal } from "src/features/status/status-signal";
 import { ORDER_STATUS, PAYMENT_STATUS } from "src/features/status/status-vocabulary";
 
@@ -19,11 +19,10 @@ const optionsOf = <K extends string>(spec: Record<K, { label: string }>) =>
  * Filters, sort and page live in the URL, so a filtered view is a link.
  */
 export function OrdersTable() {
-  const router = useRouter();
   const format = useStoreFormat();
 
   return (
-    <FeatureTable<OrderListItem>
+    <LinkedFeatureTable<OrderListItem>
       endpoint={listOrdersEndpoint}
       entityName="orders"
       // Server-side: order number, customer name or phone (`orderSearchClause`). Under two characters is no search.
@@ -56,7 +55,7 @@ export function OrdersTable() {
           ],
         },
       ]}
-      onRowClick={(row) => router.push(AppRoute.ORDER(row._id))}
+      rowHref={(row) => AppRoute.ORDER(row._id)}
       emptyMessage="No orders match these filters"
       emptyDescription="Clear a filter to widen the list."
       columns={[

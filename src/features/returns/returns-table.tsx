@@ -1,22 +1,20 @@
 "use client";
 
 import { SortOrder } from "@kira-joo/frontend-toolkit-core";
-import { FeatureTable } from "@kira-joo/frontend-toolkit-tailwind/table";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { listReturnsEndpoint, type ReturnListItem } from "src/api/returns.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { ReturnStatusSignal } from "src/features/status/status-signal";
 import { RETURN_STATUS } from "src/features/status/status-vocabulary";
 
 /** The return queue, newest request first. Filters, sort and page live in the URL. */
 export function ReturnsTable() {
-  const router = useRouter();
   const format = useStoreFormat();
 
   return (
-    <FeatureTable<ReturnListItem>
+    <LinkedFeatureTable<ReturnListItem>
       endpoint={listReturnsEndpoint}
       entityName="returns"
       // The Return schema has no @Searchable field; a search box would accept text and filter nothing.
@@ -31,7 +29,7 @@ export function ReturnsTable() {
           options: (Object.keys(RETURN_STATUS) as (keyof typeof RETURN_STATUS)[]).map((value) => ({ value, label: RETURN_STATUS[value].label })),
         },
       ]}
-      onRowClick={(row) => router.push(AppRoute.RETURN(row._id))}
+      rowHref={(row) => AppRoute.RETURN(row._id)}
       emptyMessage="No returns match these filters"
       emptyDescription="Clear a filter to widen the list."
       columns={[

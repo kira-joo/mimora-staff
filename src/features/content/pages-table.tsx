@@ -2,7 +2,7 @@
 
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { EyeOff, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -11,6 +11,7 @@ import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { displayName, LocalizedNameCell, VISIBILITY_FILTER, VisibilitySignal } from "src/features/catalog/catalog-display";
 import { LegalPagesPanel } from "./legal-pages-panel";
@@ -24,7 +25,7 @@ export function PagesTable() {
   return (
     <>
       <LegalPagesPanel onChanged={() => table.current?.refetch()} />
-      <FeatureTable<ContentPage>
+      <LinkedFeatureTable<ContentPage>
         ref={table}
         endpoint={listPagesEndpoint}
         entityName="pages"
@@ -36,7 +37,7 @@ export function PagesTable() {
             New page
           </RouteButton>
         }
-        onRowClick={(row) => router.push(AppRoute.PAGE(row._id))}
+        rowHref={(row) => AppRoute.PAGE(row._id)}
         emptyMessage="No pages yet"
         emptyDescription="Create the first page, such as About or Shipping policy."
         rowActions={[

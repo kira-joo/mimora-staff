@@ -1,7 +1,6 @@
 "use client";
 
 import { RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { ArrowUpDown, Copy, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
@@ -11,6 +10,7 @@ import { PRODUCT_SORT_OPTIONS, listProductsEndpoint, type ProductListItem } from
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { ProductLifecycleSignal } from "src/features/status/status-signal";
 import { LocalizedNameCell, displayName } from "../catalog-display";
@@ -33,7 +33,7 @@ export function ProductsTable() {
   const categoryName = useMemo(() => new Map(categories.options.map((option) => [option.value, option.label])), [categories.options]);
 
   return (
-    <FeatureTable<ProductListItem>
+    <LinkedFeatureTable<ProductListItem>
       endpoint={listProductsEndpoint}
       entityName="products"
       defaultLimit={25}
@@ -61,7 +61,7 @@ export function ProductsTable() {
           </RouteButton>
         </div>
       }
-      onRowClick={(row) => router.push(AppRoute.PRODUCT(row._id))}
+      rowHref={(row) => AppRoute.PRODUCT(row._id)}
       rowActions={[
         // Opens New product pre-filled from this one — nothing is created until staff press "Create draft".
         { label: "Clone", icon: Copy, hidden: () => !can(AppPermission.PRODUCT.CREATE), onClick: (row) => router.push(AppRoute.PRODUCT_CLONE(row._id)) },

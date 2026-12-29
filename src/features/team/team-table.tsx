@@ -2,7 +2,7 @@
 
 import { requester, useAuthUserContext } from "@kira-joo/frontend-toolkit-core";
 import { RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { Check, Mail, Pencil, Plus, Slash, UserCheck, UserX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -11,6 +11,7 @@ import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { TONE_VAR } from "src/features/status/status-vocabulary";
 import { sessionImpact } from "./staff-helpers";
 import { useResendInvite } from "./resend-invite";
@@ -34,7 +35,7 @@ export function TeamTable() {
   const user = useAuthUserContext() as { _id?: string } | null;
 
   return (
-    <FeatureTable<StaffMember>
+    <LinkedFeatureTable<StaffMember>
       ref={table}
       endpoint={listStaffEndpoint}
       entityName="team members"
@@ -50,7 +51,7 @@ export function TeamTable() {
           </RouteButton>
         </div>
       }
-      onRowClick={(row) => router.push(AppRoute.TEAM_MEMBER(row._id))}
+      rowHref={(row) => AppRoute.TEAM_MEMBER(row._id)}
       emptyMessage="No team members match"
       rowActions={[
         { label: "Edit", icon: Pencil, onClick: (row) => router.push(AppRoute.TEAM_MEMBER(row._id)) },
