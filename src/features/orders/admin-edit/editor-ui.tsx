@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useId, type ReactNode } from "react";
 import type { EditorDraft, FieldErrors } from "./admin-edit-model";
 
 /** What every editor section receives: the working copy, a functional updater, the field errors, and whether the form is locked. */
@@ -10,9 +10,6 @@ export interface SectionProps {
   errors: FieldErrors;
   disabled?: boolean;
 }
-
-/** One native-control look for the editor's own selects — 44px tall, the toolkit's border and focus roles. */
-export const CONTROL = "min-h-11 w-full rounded-md border border-[var(--st-line-strong)] bg-[var(--st-surface)] px-3 py-2 text-[var(--st-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--st-focus)] disabled:opacity-60";
 
 export function Section({ title, description, id, children }: { title: string; description?: string; id?: string; children: ReactNode }) {
   const headingId = useId();
@@ -25,50 +22,19 @@ export function Section({ title, description, id, children }: { title: string; d
   );
 }
 
-interface SelectFieldProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value"> {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string; disabled?: boolean }>;
-  placeholder?: string;
-  error?: string;
-  description?: string;
-  required?: boolean;
-}
+/**
+ * For a toolkit select whose option labels are store content (a zone, an address, a variant). A long label stays on one
+ * line inside the closed control; the open list still shows it in full.
+ */
+export const CONTENT_SELECT = { wrapperClassName: "min-w-0", className: "[&>span:first-child]:truncate" } as const;
 
-/** A labelled native select. Native on purpose: content labels can be Arabic, mixed with Latin codes, and `dir="auto"` handles that. */
-export function SelectField({ label, value, onChange, options, placeholder, error, description, required, className, ...rest }: SelectFieldProps) {
-  const id = useId();
-  const describedBy = [description ? `${id}-d` : "", error ? `${id}-e` : ""].filter(Boolean).join(" ") || undefined;
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="font-medium">
-        {label}
-        {required ? <span aria-hidden="true"> *</span> : null}
-      </label>
-      <select
-        {...rest}
-        id={id}
-        dir="auto"
-        required={required}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={`${CONTROL} ${className ?? ""}`}
-      >
-        {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
-        {options.map((option) => (
-          <option key={option.value} value={option.value} disabled={option.disabled}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      {description ? <p id={`${id}-d`} className="text-[13px] text-[var(--st-ink-muted)]">{description}</p> : null}
-      {error ? <p id={`${id}-e`} className="text-[13px] text-[var(--st-status-danger)]">{error}</p> : null}
-    </div>
-  );
-}
+/**
+ * Goes right after a piece of content inside a longer option label (Unicode's left-to-right mark, invisible). Without it a
+ * number that follows Arabic is drawn on the wrong side of it: "متجر — 5 Brazil St" would show the 5 before the name. The
+ * toolkit's select takes plain strings, so there is no element to put `dir="auto"` on. After, never before: the list's
+ * type-to-find matches the start of the label.
+ */
+export const END_OF_CONTENT = "\u200E";
 
 /** A toggle that reads as a checkbox: the whole row is the label, so the tap target is the row (44px+), keyboard-native, no custom roles. */
 export function ToggleField({ label, description, checked, onChange, disabled }: { label: string; description?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {

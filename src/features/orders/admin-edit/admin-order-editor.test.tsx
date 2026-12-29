@@ -70,6 +70,17 @@ describe("AdminOrderEditor — the order fixture", () => {
     expect(html).not.toContain("Pickup location");
   });
 
+  it("chooses the zone and the pickup location with the console's own select, never the browser's native one", () => {
+    const pickup = editable();
+    pickup.draft.fulfilment = { mode: "PICKUP", pickupLocationId: "loc-1" };
+    for (const [out, label, option] of [[html, "Delivery zone", "Giza"], [render(pickup), "Pickup location", "Zamalek Studio"]] as const) {
+      const id = new RegExp(`<label for="([^"]+)"[^>]*>${label}`).exec(out)?.[1];
+      expect(id, label).toBeDefined();
+      expect(out).toMatch(new RegExp(`<button[^>]*role="combobox"[^>]*id="${id}"`));
+      expect(out).not.toMatch(new RegExp(`<option[^>]*>${option}`));
+    }
+  });
+
   it("shows no mode switch when the status cannot change mode, and says why", () => {
     const out = render(editable({ modeChangeAllowed: false, status: "SHIPPED", stockAdjusts: false }));
     expect(out).not.toContain("How the customer receives the order");

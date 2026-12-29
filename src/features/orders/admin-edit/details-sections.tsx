@@ -1,13 +1,14 @@
 "use client";
 
 import { CustomInput, CustomRadioGroup, CustomTextarea } from "@kira-joo/frontend-toolkit-tailwind/inputs";
+import { CustomSelect } from "@kira-joo/frontend-toolkit-tailwind/select";
 import type { AdminEditableOrder } from "src/api/order-admin-edit.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import {
   MAX_DELIVERY_INSTRUCTIONS, MAX_DISCOUNT_REASON, MAX_GIFT_MESSAGE, MAX_ORDER_NOTES, MAX_REASON, setDiscountKind, setGiftWrapEnabled, setMode, setZone,
   type DiscountKind, type EditorAddress,
 } from "./admin-edit-model";
-import { Section, SelectField, ToggleField, type SectionProps } from "./editor-ui";
+import { CONTENT_SELECT, END_OF_CONTENT, Section, ToggleField, type SectionProps } from "./editor-ui";
 
 type Options = AdminEditableOrder["options"];
 
@@ -101,10 +102,10 @@ export function FulfilmentSection({ draft, update, errors, disabled, options, mo
       {delivery ? (
         <>
           {options.byZone ? (
-            <SelectField
-              label="Delivery zone" required value={draft.zoneId} placeholder="Choose a zone…" disabled={disabled} error={errors.zoneId}
+            <CustomSelect<string>
+              {...CONTENT_SELECT} label="Delivery zone" required value={draft.zoneId} placeholder="Choose a zone…" disabled={disabled} error={errors.zoneId}
               options={options.zones.map((zone) => ({ value: zone.id, label: zone.name }))}
-              onChange={(id) => update((current) => setZone(current, id, options.zones.find((zone) => zone.id === id)?.name))}
+              onChange={(id) => update((current) => setZone(current, String(id), options.zones.find((zone) => zone.id === id)?.name))}
             />
           ) : null}
           <fieldset disabled={disabled} className="min-w-0">
@@ -140,10 +141,10 @@ export function FulfilmentSection({ draft, update, errors, disabled, options, mo
           />
         </>
       ) : options.pickupLocations.length > 0 ? (
-        <SelectField
-          label="Pickup location" required value={draft.pickupLocationId} placeholder="Choose a location…" disabled={disabled} error={errors.pickupLocationId}
-          options={options.pickupLocations.map((location) => ({ value: location.id, label: `${location.name} — ${location.address}` }))}
-          onChange={(id) => update((current) => ({ ...current, pickupLocationId: id }))}
+        <CustomSelect<string>
+          {...CONTENT_SELECT} label="Pickup location" required value={draft.pickupLocationId} placeholder="Choose a location…" disabled={disabled} error={errors.pickupLocationId}
+          options={options.pickupLocations.map((location) => ({ value: location.id, label: `${location.name}${END_OF_CONTENT} — ${location.address}` }))}
+          onChange={(id) => update((current) => ({ ...current, pickupLocationId: String(id) }))}
         />
       ) : (
         <p className="text-[var(--st-ink-muted)]">No pickup locations are set up.</p>

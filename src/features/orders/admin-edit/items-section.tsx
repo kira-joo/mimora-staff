@@ -4,6 +4,7 @@ import { useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
 import { FeatureFilterCombobox } from "@kira-joo/frontend-toolkit-tailwind/combobox";
 import { CustomInput, CustomTextarea } from "@kira-joo/frontend-toolkit-tailwind/inputs";
 import { CustomButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
+import { CustomSelect } from "@kira-joo/frontend-toolkit-tailwind/select";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { listOrderEditVariants, searchOrderEditProducts, type EditCatalogProduct, type EditCatalogVariant } from "src/api/order-admin-edit.endpoints";
@@ -17,7 +18,7 @@ import {
   setCustomDescription, setCustomImage, setCustomName, setLineNote, setLinePrice, setLinePriceOverride, setLineQuantity, stepLineQuantity, validateCustomItem,
   type CatalogVariantChoice, type CustomItemInput, type EditorLine,
 } from "./admin-edit-model";
-import { Section, SelectField, ToggleField, type SectionProps } from "./editor-ui";
+import { CONTENT_SELECT, END_OF_CONTENT, Section, ToggleField, type SectionProps } from "./editor-ui";
 
 type Locale = "ar" | "en";
 const localized = (value: { ar: string; en: string }, locale: Locale) => value[locale] || value.en || value.ar;
@@ -152,7 +153,7 @@ function priceDescription(line: EditorLine, money: (value: string | undefined) =
 
 function variantLabel(variant: EditCatalogVariant, locale: Locale, money: (value: string) => string, current: boolean): string {
   const options = variant.options.map((option) => localized(option, locale)).join(" / ");
-  return [options || variant.sku, variant.sku, money(variant.price), variant.stock > 0 ? `${variant.stock} in stock` : "out of stock", current ? "current" : ""].filter(Boolean).join(" · ");
+  return [options ? options + END_OF_CONTENT : variant.sku, variant.sku, money(variant.price), variant.stock > 0 ? `${variant.stock} in stock` : "out of stock", current ? "current" : ""].filter(Boolean).join(" · ");
 }
 
 /**
@@ -167,8 +168,8 @@ function VariantPicker({ productId, locale, currentVariantId, name, onPick }: { 
   const variants = query.data.variants;
   if (variants.length === 0) return <p className="text-[var(--st-ink-muted)]">This product has no other available variants.</p>;
   return (
-    <SelectField
-      label={`Variant of ${name}`} value={currentVariantId} placeholder="Choose a variant…"
+    <CustomSelect<string>
+      {...CONTENT_SELECT} label={`Variant of ${name}`} value={currentVariantId} placeholder="Choose a variant…"
       options={variants.map((variant) => ({ value: variant.id, label: variantLabel(variant, locale, money, variant.id === currentVariantId) }))}
       onChange={(id) => {
         const variant = variants.find((item) => item.id === id);
@@ -200,10 +201,10 @@ function AddProduct({ disabled, locale, onAdd }: { disabled?: boolean; locale: L
         query.isLoading ? <p role="status" className="text-[var(--st-ink-muted)]">Loading variants…</p>
         : query.isError ? <p role="alert" className="text-[var(--st-status-danger)]">The variants could not be loaded.</p>
         : (
-          <SelectField
-            label={`Variant of ${localized(product.name, locale)}`} value={variantId} placeholder="Choose a variant…" disabled={disabled}
+          <CustomSelect<string>
+            {...CONTENT_SELECT} label={`Variant of ${localized(product.name, locale)}`} value={variantId} placeholder="Choose a variant…" disabled={disabled}
             options={variants.map((variant) => ({ value: variant.id, label: variantLabel(variant, locale, money, false) }))}
-            onChange={setVariantId}
+            onChange={(id) => setVariantId(String(id))}
           />
         )
       ) : null}

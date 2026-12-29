@@ -2,6 +2,7 @@
 
 import { isApiError, requester, useRequesterQuery } from "@kira-joo/frontend-toolkit-core";
 import { CustomButton, showApiErrorToast, toast } from "@kira-joo/frontend-toolkit-tailwind/primitives";
+import { CustomSelect } from "@kira-joo/frontend-toolkit-tailwind/select";
 import { Check, Minus } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
@@ -34,6 +35,12 @@ import {
 } from "./variant-matrix-grid";
 
 type Filter = "all" | "missing" | "existing";
+
+const FILTER_OPTIONS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All combinations" },
+  { value: "missing", label: "Missing only" },
+  { value: "existing", label: "Existing only" },
+];
 
 const cell = "px-2 py-1 align-middle";
 const input =
@@ -167,14 +174,10 @@ export function VariantMatrixPanel({ product, onChanged }: { product: Product; o
             {query.isLoading ? "Loading…" : combinations.length === 0 ? "No combinations yet." : `${summary.total} combinations · ${summary.existing} exist · ${summary.missing} missing`}
           </p>
         </div>
-        <label className="flex items-center gap-2 text-[13px]">
-          Show
-          <select className="h-8 rounded border border-[var(--st-line)] bg-[var(--st-surface)] px-2" value={filter} onChange={(event) => setFilter(event.target.value as Filter)}>
-            <option value="all">All combinations</option>
-            <option value="missing">Missing only</option>
-            <option value="existing">Existing only</option>
-          </select>
-        </label>
+        <div className="flex items-center gap-2 text-[13px]">
+          <label htmlFor={`${headingId}-filter`}>Show</label>
+          <CustomSelect<Filter> id={`${headingId}-filter`} wrapperClassName="w-52" options={FILTER_OPTIONS} value={filter} onChange={(value) => setFilter(value as Filter)} />
+        </div>
       </header>
 
       {combinations.length === 0 && !query.isLoading ? (
