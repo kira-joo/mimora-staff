@@ -4,6 +4,7 @@ import { requester } from "@kira-joo/frontend-toolkit-core";
 import { DialogBody, useDialog, type DialogContentProps } from "@kira-joo/frontend-toolkit-tailwind/dialog";
 import { CustomInput, CustomTextarea } from "@kira-joo/frontend-toolkit-tailwind/inputs";
 import { CustomButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
+import { CustomSelect } from "@kira-joo/frontend-toolkit-tailwind/select";
 import { useState } from "react";
 import type { OrderStatus, PaymentStatus } from "src/api/orders.endpoints";
 import { recordPaymentEndpoint, type RecordPaymentBody } from "src/api/payments.endpoints";
@@ -12,11 +13,12 @@ import { useActionKeys } from "src/common/feedback/idempotency-key";
 import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { usePermission } from "src/features/auth/use-permission";
-import { SelectField } from "src/features/orders/admin-edit/editor-ui";
 import { paymentMethodLabel } from "src/features/status/status-vocabulary";
 import { canRecordPayment } from "src/server/engines/order-state/order-state-machine";
 import { MANUAL_PAYMENT_METHODS, MANUAL_PAYMENT_NOTE_MAX, manualPaymentNoteRequired } from "src/server/engines/payment-policy/manual-payment";
 import { recordPaymentBody, recordPaymentErrors, type RecordPaymentLimits, type RecordPaymentValues } from "./record-payment-form";
+
+const METHOD_OPTIONS = MANUAL_PAYMENT_METHODS.map((method) => ({ value: method, label: paymentMethodLabel(method) }));
 
 /** What both places that offer the action know about an order: its page, and the order editor. */
 export interface RecordableOrder {
@@ -62,7 +64,7 @@ export function RecordPaymentButton({ order, onRecorded, disabled = false }: { o
   }
 
   return (
-    <CustomButton size="sm" className="min-h-11" onClick={record} loading={pending} disabled={disabled || pending}>
+    <CustomButton size="sm" onClick={record} loading={pending} disabled={disabled || pending}>
       Record payment
     </CustomButton>
   );
@@ -73,6 +75,7 @@ export function RecordPaymentDialog({ orderNumber, total, unpaid, partial, title
   // The amount starts as everything still owed (the usual case); the method starts empty, so cash is never recorded by default.
   const [values, setValues] = useState<RecordPaymentValues>({ method: "", amount: unpaid, note: "" });
   const [errors, setErrors] = useState<ReturnType<typeof recordPaymentErrors>>({});
+  const noteRequired = manualPaymentNoteRequired(values.method);
 
   function change(field: keyof RecordPaymentValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -101,14 +104,14 @@ export function RecordPaymentDialog({ orderNumber, total, unpaid, partial, title
       }
     >
       <div className="flex flex-col gap-4">
-        <SelectField
+        <CustomSelect<string>
           label="Paid by"
           required
-          value={values.method}
-          onChange={(value) => change("method", value)}
-          options={MANUAL_PAYMENT_METHODS.map((method) => ({ value: method, label: paymentMethodLabel(method) }))}
           placeholder="Choose how it was paid"
+          options={METHOD_OPTIONS}
+          value={values.method}
           error={errors.method}
+          onChange={(value) => change("method", String(value))}
         />
         <CustomInput
           label="Amount received"
@@ -122,8 +125,8 @@ export function RecordPaymentDialog({ orderNumber, total, unpaid, partial, title
           onChange={(event) => change("amount", event.target.value)}
         />
         <CustomTextarea
-          label="Note"
-          required={manualPaymentNoteRequired(values.method)}
+          label={noteRequired ? "Note" : "Note (optional)"}
+          required={noteRequired}
           rows={2}
           maxLength={MANUAL_PAYMENT_NOTE_MAX}
           dir="auto"
