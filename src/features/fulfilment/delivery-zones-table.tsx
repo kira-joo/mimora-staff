@@ -3,7 +3,7 @@
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { CustomButton, RouteButton, toast } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { useDialog } from "@kira-joo/frontend-toolkit-tailwind/dialog";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { ArrowUpDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -12,6 +12,7 @@ import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { ReorderDialog } from "src/components/reorder-dialog";
 import { usePermission } from "src/features/auth/use-permission";
 import { TONE_VAR } from "src/features/status/status-vocabulary";
@@ -56,7 +57,7 @@ export function DeliveryZonesTable() {
   }
 
   return (
-    <FeatureTable<DeliveryZone>
+    <LinkedFeatureTable<DeliveryZone>
       ref={table}
       endpoint={listDeliveryZonesEndpoint}
       entityName="delivery zones"
@@ -85,7 +86,7 @@ export function DeliveryZonesTable() {
           </RouteButton>
         </div>
       }
-      onRowClick={(row) => router.push(AppRoute.DELIVERY_ZONE(row._id))}
+      rowHref={(row) => AppRoute.DELIVERY_ZONE(row._id)}
       emptyMessage="No delivery zones yet"
       emptyDescription="Add a zone with its areas and fee so customers can choose delivery."
       rowActions={[

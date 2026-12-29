@@ -3,7 +3,7 @@
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { modalPresentation, useDialog } from "@kira-joo/frontend-toolkit-tailwind/dialog";
 import { CustomButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -11,6 +11,7 @@ import { deleteProductGroupEndpoint, listProductGroupsEndpoint, type ProductGrou
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { LocalizedNameCell, displayName } from "../catalog-display";
 import { CreateGroupDialog } from "./create-group-dialog";
@@ -32,7 +33,7 @@ export function ProductGroupsTable() {
   }
 
   return (
-    <FeatureTable<ProductGroupListItem>
+    <LinkedFeatureTable<ProductGroupListItem>
       ref={table}
       endpoint={listProductGroupsEndpoint}
       entityName="product groups"
@@ -45,7 +46,7 @@ export function ProductGroupsTable() {
           </CustomButton>
         ) : null
       }
-      onRowClick={(row) => router.push(AppRoute.PRODUCT_GROUP(row._id))}
+      rowHref={(row) => AppRoute.PRODUCT_GROUP(row._id)}
       emptyMessage="No product groups yet"
       emptyDescription="Create a group to offer separate products — the same item in several colours or designs — as alternatives on each other's product pages."
       rowActions={[

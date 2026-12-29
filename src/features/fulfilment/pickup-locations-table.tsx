@@ -3,7 +3,7 @@
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { CustomButton, RouteButton, toast } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { useDialog } from "@kira-joo/frontend-toolkit-tailwind/dialog";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { ArrowUpDown, EyeOff, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -11,6 +11,7 @@ import { deactivatePickupLocationEndpoint, listPickupLocationsEndpoint, reorderP
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { ReorderDialog } from "src/components/reorder-dialog";
 import { usePermission } from "src/features/auth/use-permission";
 import { TONE_VAR } from "src/features/status/status-vocabulary";
@@ -54,7 +55,7 @@ export function PickupLocationsTable() {
   }
 
   return (
-    <FeatureTable<PickupLocation>
+    <LinkedFeatureTable<PickupLocation>
       ref={table}
       endpoint={listPickupLocationsEndpoint}
       entityName="pickup locations"
@@ -83,7 +84,7 @@ export function PickupLocationsTable() {
           </RouteButton>
         </div>
       }
-      onRowClick={(row) => router.push(AppRoute.PICKUP_LOCATION(row._id))}
+      rowHref={(row) => AppRoute.PICKUP_LOCATION(row._id)}
       emptyMessage="No pickup locations yet"
       emptyDescription="Add a place customers can collect orders from."
       rowActions={[

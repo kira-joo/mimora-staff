@@ -3,13 +3,14 @@
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
 import { runAction } from "src/common/feedback/run-action";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { EyeOff, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
 import { listBrandsEndpoint, unpublishBrandEndpoint, type Brand } from "src/api/brands.endpoints";
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { TONE_VAR } from "src/features/status/status-vocabulary";
 
@@ -26,7 +27,7 @@ export function BrandsTable() {
   const table = useRef<FeatureTableHandle>(null);
 
   return (
-    <FeatureTable<Brand>
+    <LinkedFeatureTable<Brand>
       ref={table}
       endpoint={listBrandsEndpoint}
       entityName="brands"
@@ -48,7 +49,7 @@ export function BrandsTable() {
           New brand
         </RouteButton>
       }
-      onRowClick={(row) => router.push(AppRoute.BRAND(row._id))}
+      rowHref={(row) => AppRoute.BRAND(row._id)}
       emptyMessage="No brands yet"
       emptyDescription="Create the first brand to group products under it."
       rowActions={[

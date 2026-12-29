@@ -3,7 +3,6 @@
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { useConfirm } from "@kira-joo/frontend-toolkit-tailwind/dialog";
 import { CustomButton, toast } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { useEndpointUpload } from "@kira-joo/frontend-toolkit-tailwind/upload";
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, FileUp, ImageOff, RefreshCw } from "lucide-react";
@@ -16,6 +15,7 @@ import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { uploadErrorMessage } from "src/features/media/upload-error-message";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { ImportStatusSignal } from "./import-status-signal";
 import { describeSummary, templateCsv } from "./import-preview";
@@ -170,11 +170,11 @@ export function CatalogImportsView() {
         </section>
       ) : null}
 
-      <FeatureTable<CatalogImportBatch>
+      <LinkedFeatureTable<CatalogImportBatch>
         endpoint={listCatalogImportsEndpoint}
         entityName="imports"
         defaultLimit={25}
-        onRowClick={(row) => router.push(AppRoute.CATALOG_IMPORT(row._id))}
+        rowHref={(row) => AppRoute.CATALOG_IMPORT(row._id)}
         emptyMessage="No imports yet"
         emptyDescription="Stage a CSV file above. It is checked and previewed here before anything is published."
         columns={[

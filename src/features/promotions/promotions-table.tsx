@@ -2,7 +2,7 @@
 
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { Ban, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -11,6 +11,7 @@ import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { displayName, LocalizedNameCell } from "src/features/catalog/catalog-display";
 import { promotionStatus } from "./promotion-status";
@@ -30,7 +31,7 @@ export function PromotionsTable() {
   const now = new Date();
 
   return (
-    <FeatureTable<Promotion>
+    <LinkedFeatureTable<Promotion>
       ref={table}
       endpoint={listPromotionsEndpoint}
       entityName="promotions"
@@ -60,7 +61,7 @@ export function PromotionsTable() {
           New promotion
         </RouteButton>
       }
-      onRowClick={(row) => router.push(AppRoute.PROMOTION(row._id))}
+      rowHref={(row) => AppRoute.PROMOTION(row._id)}
       emptyMessage="No promotions yet"
       emptyDescription="Create a promotion to discount orders by code or automatically."
       rowActions={[

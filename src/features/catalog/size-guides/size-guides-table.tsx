@@ -2,7 +2,7 @@
 
 import { requester } from "@kira-joo/frontend-toolkit-core";
 import { RouteButton } from "@kira-joo/frontend-toolkit-tailwind/primitives";
-import { FeatureTable, type FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
+import type { FeatureTableHandle } from "@kira-joo/frontend-toolkit-tailwind/table";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
@@ -10,6 +10,7 @@ import { deleteSizeGuideEndpoint, listSizeGuidesEndpoint, type SizeGuide } from 
 import { AppPermission } from "src/common/authorization/authorization-registry";
 import { runAction } from "src/common/feedback/run-action";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 import { usePermission } from "src/features/auth/use-permission";
 import { LocalizedNameCell, displayName } from "../catalog-display";
 import { readChart } from "./size-chart";
@@ -20,7 +21,7 @@ export function SizeGuidesTable() {
   const table = useRef<FeatureTableHandle>(null);
 
   return (
-    <FeatureTable<SizeGuide>
+    <LinkedFeatureTable<SizeGuide>
       ref={table}
       endpoint={listSizeGuidesEndpoint}
       entityName="size guides"
@@ -31,7 +32,7 @@ export function SizeGuidesTable() {
           New size guide
         </RouteButton>
       }
-      onRowClick={(row) => router.push(AppRoute.SIZE_GUIDE(row._id))}
+      rowHref={(row) => AppRoute.SIZE_GUIDE(row._id)}
       emptyMessage="No size guides yet"
       emptyDescription="A size guide is a chart of measurements, shared by every product that links to it."
       rowActions={[

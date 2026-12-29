@@ -1,22 +1,20 @@
 "use client";
 
-import { FeatureTable } from "@kira-joo/frontend-toolkit-tailwind/table";
-import { useRouter } from "next/navigation";
 import { listCustomersEndpoint, type Customer } from "src/api/customers.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import { AppRoute } from "src/common/routes/app-route";
+import { LinkedFeatureTable } from "src/components/linked-feature-table";
 
 /** Read-only customer list; search matches name, phone or email on the server. */
 export function CustomersTable() {
-  const router = useRouter();
   const format = useStoreFormat();
   return (
-    <FeatureTable<Customer>
+    <LinkedFeatureTable<Customer>
       endpoint={listCustomersEndpoint}
       entityName="customers"
       searchPlaceholder="Search name, phone or email"
       defaultLimit={25}
-      onRowClick={(row) => router.push(AppRoute.CUSTOMER(row._id))}
+      rowHref={(row) => AppRoute.CUSTOMER(row._id)}
       emptyMessage="No customers found"
       emptyDescription="Customers appear here once they register on the storefront."
       columns={[
