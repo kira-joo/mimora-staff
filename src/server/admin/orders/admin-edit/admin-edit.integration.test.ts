@@ -349,7 +349,8 @@ describe("contact, address, delivery", () => {
     const kept = (await reload(orderId))!;
     expect([kept.fulfilment.zone, kept.fulfilment.zoneCustom, num(kept.fulfilment.fee)]).toEqual(["Uber", true, 140]);
 
-    // Confirming has no zone to re-date from: the promise the customer has stands.
+    // Confirming (which needs verified money) has no zone to re-date from: the promise the customer has stands.
+    await OrderModel.updateOne({ _id: orderId }, { $set: { "payment.status": "VERIFIED", "payment.amountReceived": 440 } });
     await transitionOrderStatus({ orderId, to: "CONFIRMED", staffId, now: editedAt });
     expect((await reload(orderId))!.fulfilment.promisedWindow).toEqual(before.fulfilment.promisedWindow);
 
