@@ -79,7 +79,7 @@ export function snapshotOf(state: EditState, catalogPrice: (variantId: string) =
     fulfilment: compact({
       mode: fulfilment.mode,
       address: fulfilment.addressSnapshot ? compact({ ...fulfilment.addressSnapshot }) : undefined,
-      zoneId: fulfilment.zoneId ? String(fulfilment.zoneId) : undefined, zone: fulfilment.zone,
+      zoneId: fulfilment.zoneId ? String(fulfilment.zoneId) : undefined, zone: fulfilment.zone, zoneCustom: fulfilment.zoneCustom || undefined,
       pickupLocation: fulfilment.pickupLocationSnapshot ? compact({ id: state.pickupLocationId, ...fulfilment.pickupLocationSnapshot }) : undefined,
       deliveryInstructions: fulfilment.deliveryInstructions,
     }),
@@ -107,6 +107,7 @@ export function draftOf(state: EditState, shippingFeeEngine: { override: boolean
       mode: fulfilment.mode,
       address: fulfilment.addressSnapshot ? compact({ ...fulfilment.addressSnapshot }) : undefined,
       zoneId: fulfilment.zoneId ? String(fulfilment.zoneId) : undefined,
+      customZone: fulfilment.zoneCustom ? fulfilment.zone : undefined,
       pickupLocationId: state.pickupLocationId,
       shippingFeeOverride: shippingFeeEngine.override ? money(shippingFeeEngine.fee) : undefined,
       deliveryInstructions: fulfilment.deliveryInstructions,

@@ -235,12 +235,20 @@ export class AdminDraftFulfilmentDto {
   @IsMongoId()
   zoneId?: string;
 
+  /** A delivery that is not one of the store's zones, by the name staff typed ("Uber", an unlisted governorate). Sent instead of `zoneId`, and always with its own `shippingFeeOverride`. */
+  @ValidateIf(present)
+  @IsString()
+  @Trim()
+  @MinLength(1)
+  @MaxLength(100)
+  customZone?: string;
+
   @ValidateIf(present)
   @IsMongoId()
   pickupLocationId?: string;
 
-  /** `null` or omitted: the fee comes from the shipping engine. "0.00" is a valid override (free delivery). */
-  @ValidateIf(notNullish)
+  /** `null` or omitted: the fee comes from the shipping engine. "0.00" is a valid override (free delivery). Required with `customZone`, which has no fee of its own. */
+  @ValidateIf((dto: AdminDraftFulfilmentDto) => dto.customZone !== undefined || notNullish(dto, dto.shippingFeeOverride))
   @Matches(MONEY_STRING, { message: `shippingFeeOverride ${MONEY_MESSAGE}` })
   shippingFeeOverride?: string | null;
 

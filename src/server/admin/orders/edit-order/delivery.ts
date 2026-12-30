@@ -50,6 +50,8 @@ export async function resolveEditShipping(input: { mode: OrderSchema["fulfilment
 
 export function currentDeliveryZone(order: OrderSchema, zones: FulfilmentSetup["zones"]) {
   const old = order.fulfilment;
+  // A name staff typed for this order is not a saved zone, even when one is spelled the same.
+  if (old.zoneCustom) return undefined;
   if (old.zoneId) return zones.find((zone) => String(zone._id) === String(old.zoneId));
   const candidates = zones.filter((zone) => [zone.name.en, zone.name.ar].includes(old.zone ?? old.addressSnapshot?.governorate ?? ""));
   return candidates.length === 1 ? candidates[0] : undefined;
@@ -87,6 +89,7 @@ export async function priceEditFulfilment(order: OrderSchema, address: OrderEdit
   if (mode === "DELIVERY") {
     fulfilment.zone = selectedZone ? resolveLocalized(selectedZone.name, locale) : undefined;
     fulfilment.zoneId = selectedZone?._id;
+    delete fulfilment.zoneCustom;
   }
   if (zoneChanged && !options.freezeDates) {
     fulfilment.dispatchBy = shipping.dispatchBy;

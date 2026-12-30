@@ -43,7 +43,7 @@ export function fieldPath(serverField: string): string {
   return path
     .replace(/^fulfilment\.address\./, "address.")
     .replace(/^fulfilment\.shippingFeeOverride$/, "shippingFee")
-    .replace(/^fulfilment\.(zoneId|pickupLocationId|deliveryInstructions)$/, "$1")
+    .replace(/^fulfilment\.(zoneId|customZone|pickupLocationId|deliveryInstructions)$/, "$1")
     .replace(/^giftWrap\.unitFeeOverride$/, "giftWrap.unitFee");
 }
 

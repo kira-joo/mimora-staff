@@ -3,7 +3,7 @@ import { ZERO, resolveLocalized, toMoney, type Money } from "@kira-joo/toolkit-c
 import type { OrderSchema } from "../../../commerce/order.schema";
 import { pickupLocationRepository } from "../../../core/repositories";
 import { currentDeliveryZone, loadEditFulfilment, resolveEditShipping } from "../edit-order/delivery";
-import type { AdminOrderDraft } from "./admin-edit.types";
+import type { AdminOrderDraft, DraftAddress } from "./admin-edit.types";
 
 type Fulfilment = OrderSchema["fulfilment"];
 type Mode = Fulfilment["mode"];
@@ -38,6 +38,11 @@ export function currentEngineFee(order: OrderSchema, setup: Awaited<ReturnType<t
 
 const compact = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 
+const addressOf = (given: DraftAddress, governorate: string) => compact({
+  recipientName: given.recipientName, phone: given.phone, addressLine1: given.addressLine1, addressLine2: given.addressLine2 || undefined,
+  city: given.city, governorate, postalCode: given.postalCode || undefined,
+});
+
 /**
  * Where and how the edited order is delivered, and what that costs.
  *
@@ -45,6 +50,10 @@ const compact = <T extends object>(value: T): T => Object.fromEntries(Object.ent
  * typed one. Dates (`dispatchBy`, `promisedWindow`) are re-derived only while the order still holds its stock and only
  * when the zone or the mode actually changed — otherwise they are history and stay exactly as they were. Pickup is
  * free, and a mode change needs a status that exists for the new mode (`modeChangeAllowed`).
+ *
+ * A custom delivery (`draft.customZone`) is a name and a fee staff typed for this order: no zone to price or date it by.
+ * The address keeps the governorate staff gave (a method such as "Uber" is not one), the promise the customer already
+ * has is left alone, and only the store-wide minimum applies.
  */
 export async function planFulfilment(input: { order: OrderSchema; draft: AdminOrderDraft["fulfilment"]; locale: "ar" | "en"; now: Date; holdsStock: boolean }): Promise<FulfilmentPlan> {
   const { order, draft, locale, now, holdsStock } = input;
@@ -83,6 +92,21 @@ export async function planFulfilment(input: { order: OrderSchema; draft: AdminOr
   // DELIVERY
   const given = draft.address;
   if (!given && (modeChanged || !old.addressSnapshot)) throw new ConflictError("A delivery address is required.");
+  if (draft.customZone) {
+    if (draft.zoneId) throw new ConflictError("Choose a saved delivery zone or a custom delivery, not both.");
+    if (override === undefined) throw new ConflictError("Set the delivery fee for a custom delivery.");
+    const addressSnapshot = given ? addressOf(given, given.governorate) : old.addressSnapshot!;
+    // A pickup order that becomes a custom delivery: the store's own dispatch time still applies, but no zone says when it would arrive, so no window is promised.
+    const redate = holdsStock && modeChanged;
+    const shipping = redate ? await resolveEditShipping({ mode: "DELIVERY", settings: { ...settings, shippingFeeMode: "FLAT" }, now, maxDaysAhead: Number.MAX_SAFE_INTEGER }) : undefined;
+    return {
+      fulfilment: compact({
+        mode: "DELIVERY" as const, addressSnapshot, zone: draft.customZone, zoneCustom: true, deliveryInstructions: instructions,
+        dispatchBy: shipping?.resolvable ? shipping.dispatchBy : old.dispatchBy, promisedWindow: redate ? undefined : old.promisedWindow, promiseFromConfirmation: modeChanged ? undefined : old.promiseFromConfirmation,
+      }),
+      fee: override, feeOverridden: true, orderMinimum: settings.orderMinimum, modeChanged, zoneChanged: !old.zoneCustom || old.zone !== draft.customZone,
+    };
+  }
   const currentZone = modeChanged ? undefined : currentDeliveryZone(order, zones);
   const byZone = settings.shippingFeeMode === "BY_ZONE";
   let zone: (typeof zones)[number] | undefined;
@@ -96,7 +120,7 @@ export async function planFulfilment(input: { order: OrderSchema; draft: AdminOr
     } else if (currentZone) {
       zone = currentZone;
     } else if (!modeChanged) {
-      // The zone the order was placed in has since been deactivated or removed: keep the order's own zone and fee as they are.
+      // The zone the order was placed in has since been deactivated or removed, or the order has a custom delivery: keep the order's own zone and fee as they are.
       keepStoredZone = true;
     } else {
       throw new ConflictError("Select an available delivery zone for this order.");
@@ -104,12 +128,7 @@ export async function planFulfilment(input: { order: OrderSchema; draft: AdminOr
   }
   const zoneChanged = Boolean(zone) && String(zone?._id) !== String(currentZone?._id);
 
-  const addressSnapshot = given
-    ? compact({
-        recipientName: given.recipientName, phone: given.phone, addressLine1: given.addressLine1, addressLine2: given.addressLine2 || undefined,
-        city: given.city, governorate: zone ? resolveLocalized(zone.name, locale) : given.governorate, postalCode: given.postalCode || undefined,
-      })
-    : old.addressSnapshot!;
+  const addressSnapshot = given ? addressOf(given, zone ? resolveLocalized(zone.name, locale) : given.governorate) : old.addressSnapshot!;
 
   let engineFee: Money | undefined;
   let orderMinimum: Money | undefined;
@@ -127,6 +146,7 @@ export async function planFulfilment(input: { order: OrderSchema; draft: AdminOr
       mode: "DELIVERY" as const, addressSnapshot,
       zone: keepStoredZone ? old.zone : zone ? resolveLocalized(zone.name, locale) : undefined,
       zoneId: keepStoredZone ? old.zoneId : zone?._id,
+      zoneCustom: keepStoredZone ? old.zoneCustom : undefined,
       deliveryInstructions: instructions, ...dates,
       // A delivery estimate counts from confirmation, which can still happen only for an order that is still PLACED.
       promiseFromConfirmation: modeChanged ? (order.status === "PLACED" ? true : undefined) : old.promiseFromConfirmation,

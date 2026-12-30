@@ -86,6 +86,7 @@ describe("classifying a refusal", () => {
     });
     expect(failure.message).toMatch(/5/);
     expect(fieldPath("body.draft.lines.1.note")).toBe("lines.1.note");
+    expect(fieldPath("draft.fulfilment.customZone")).toBe("customZone");
   });
 
   it("403 is forbidden, a transport error with no status is a network failure that says nothing was saved", () => {

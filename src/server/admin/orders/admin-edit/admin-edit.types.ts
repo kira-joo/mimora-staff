@@ -69,6 +69,8 @@ export interface AdminOrderDraft {
     mode: "DELIVERY" | "PICKUP";
     address?: DraftAddress;
     zoneId?: string;
+    /** A delivery staff typed for this order alone ("Uber", an unlisted governorate), instead of `zoneId`. `shippingFeeOverride` is then required. */
+    customZone?: string;
     pickupLocationId?: string;
     shippingFeeOverride?: string | null;
     deliveryInstructions?: string;
@@ -119,6 +121,8 @@ export interface OrderSnapshot {
     address?: DraftAddress;
     zoneId?: string;
     zone?: string;
+    /** `zone` was typed by staff for this order; it is not one of the store's zones. */
+    zoneCustom?: boolean;
     pickupLocation?: { id?: string; name: string; address: string; phone: string };
     deliveryInstructions?: string;
   };

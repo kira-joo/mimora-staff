@@ -188,6 +188,12 @@ export class OrderSchema {
           required: false,
         },
         zone: { type: String, required: false },
+        /**
+         * `zone` is a name staff typed for this order alone (a governorate with no `DeliveryZone`, or a method such as
+         * "Uber"), and `fee` is the price they set with it. There is no `zoneId`, and the name is never matched back to a
+         * saved zone, even one spelled the same. Set only by the Admin Order Editor.
+         */
+        zoneCustom: { type: Boolean, required: false },
         /** Staff-written delivery instructions ("call before arriving", "leave with the neighbour"); customer-visible. Set only by the Admin Order Editor. */
         deliveryInstructions: { type: String, required: false },
         /** Informational reference to the `DeliveryZone` the snapshot above was resolved from at placement time — never re-read; a zone changing or being soft-deleted later must not alter this order. */
@@ -232,6 +238,7 @@ export class OrderSchema {
       phone: string;
     };
     zone?: string;
+    zoneCustom?: boolean;
     deliveryInstructions?: string;
     zoneId?: mongoose.Types.ObjectId;
     fee: Money;

@@ -22,6 +22,7 @@ export const MAX_ORDER_NOTES = 500;
 export const MAX_REASON = 500;
 export const MAX_DISCOUNT_REASON = 200;
 export const MAX_CUSTOM_NAME = 200;
+export const MAX_CUSTOM_ZONE = 100;
 export const MAX_CUSTOM_DESCRIPTION = 500;
 
 export interface EditorLine {
@@ -95,6 +96,8 @@ export interface EditorDraft {
   mode: EditFulfilmentMode;
   address: EditorAddress;
   zoneId: string;
+  /** A delivery outside the store's zones: a name and fee staff type for this order. While on, it stands in for `zoneId` and the fee override, which keep their values for a change of mind. */
+  customZone: { enabled: boolean; name: string; fee: string };
   pickupLocationId: string;
   shippingFeeOverride: boolean;
   shippingFee: string;
@@ -175,15 +178,19 @@ export function editorDraftFromEditable(editable: AdminEditableOrder): EditorDra
   const fulfilment = draft.fulfilment;
   const wrap = draft.giftWrap;
   const wrapOn = Boolean(wrap && wrap.quantity > 0);
+  const customZone = editable.options.byZone ? fulfilment.customZone : undefined;
+  // A custom delivery's fee belongs to it, so it does not follow staff to a saved zone as an override.
+  const feeOverride = customZone === undefined && typeof fulfilment.shippingFeeOverride === "string" ? fulfilment.shippingFeeOverride : undefined;
   return {
     lines,
     contact: { name: draft.contact.name ?? "", phone: draft.contact.phone ?? "", email: draft.contact.email ?? "" },
     mode: fulfilment.mode,
     address: addressToEditor(fulfilment.address),
     zoneId: fulfilment.zoneId ?? current.fulfilment.zoneId ?? "",
+    customZone: { enabled: customZone !== undefined, name: customZone ?? "", fee: customZone === undefined ? "" : fulfilment.shippingFeeOverride ?? current.shippingFee },
     pickupLocationId: fulfilment.pickupLocationId ?? current.fulfilment.pickupLocation?.id ?? "",
-    shippingFeeOverride: typeof fulfilment.shippingFeeOverride === "string",
-    shippingFee: typeof fulfilment.shippingFeeOverride === "string" ? fulfilment.shippingFeeOverride : current.shippingFee,
+    shippingFeeOverride: feeOverride !== undefined,
+    shippingFee: feeOverride ?? current.shippingFee,
     deliveryInstructions: fulfilment.deliveryInstructions ?? "",
     giftWrap: {
       enabled: wrapOn,
@@ -432,6 +439,9 @@ function discountToRequest(discount: EditorDraft["discount"]): DraftDiscount {
   }
 }
 
+/** Only a store that prices by zone has a zone to replace; elsewhere the governorate and the fee are typed directly. */
+export const usesCustomZone = (draft: Pick<EditorDraft, "customZone">, options: Pick<EditorOptions, "byZone">): boolean => options.byZone && draft.customZone.enabled;
+
 export function toRequestDraft(draft: EditorDraft, options: Pick<EditorOptions, "byZone">): AdminOrderDraft {
   const delivery = draft.mode === "DELIVERY";
   const address: DraftAddress = {
@@ -441,6 +451,7 @@ export function toRequestDraft(draft: EditorDraft, options: Pick<EditorOptions, 
     ...(optional(draft.address.postalCode) ? { postalCode: optional(draft.address.postalCode) } : {}),
   };
   const wrapQuantity = Number(draft.giftWrap.quantity);
+  const custom = usesCustomZone(draft, options);
   return {
     lines: draft.lines.map(lineToRequest),
     contact: { name: text(draft.contact.name), phone: text(draft.contact.phone), email: text(draft.contact.email) },
@@ -448,8 +459,8 @@ export function toRequestDraft(draft: EditorDraft, options: Pick<EditorOptions, 
       ? {
           mode: "DELIVERY",
           address,
-          ...(options.byZone && draft.zoneId ? { zoneId: draft.zoneId } : {}),
-          shippingFeeOverride: draft.shippingFeeOverride ? text(draft.shippingFee) : null,
+          ...(custom ? { customZone: text(draft.customZone.name) } : options.byZone && draft.zoneId ? { zoneId: draft.zoneId } : {}),
+          shippingFeeOverride: custom ? text(draft.customZone.fee) : draft.shippingFeeOverride ? text(draft.shippingFee) : null,
           deliveryInstructions: text(draft.deliveryInstructions),
         }
       : { mode: "PICKUP", ...(draft.pickupLocationId ? { pickupLocationId: draft.pickupLocationId } : {}) },
@@ -500,8 +511,16 @@ export function validateDraft(draft: EditorDraft, options: Pick<EditorOptions, "
     if (!text(a.phone)) errors["address.phone"] = "Enter a phone number for the courier.";
     if (!text(a.addressLine1)) errors["address.addressLine1"] = "Enter the street address.";
     if (!text(a.city)) errors["address.city"] = "Enter the city.";
-    if (options.byZone ? !draft.zoneId : !text(a.governorate)) errors[options.byZone ? "zoneId" : "address.governorate"] = options.byZone ? "Choose a delivery zone." : "Enter the governorate.";
-    if (draft.shippingFeeOverride && !isMoneyString(draft.shippingFee)) errors.shippingFee = "Enter an amount such as 50.00 (0.00 for free delivery).";
+    const custom = usesCustomZone(draft, options);
+    if (options.byZone && !custom) {
+      if (!draft.zoneId) errors.zoneId = "Choose a delivery zone.";
+    } else if (!text(a.governorate)) errors["address.governorate"] = "Enter the governorate.";
+    if (custom) {
+      const name = text(draft.customZone.name);
+      if (!name) errors.customZone = "Enter a name, such as Uber or the governorate.";
+      else if (name.length > MAX_CUSTOM_ZONE) errors.customZone = `At most ${MAX_CUSTOM_ZONE} characters.`;
+    }
+    if (custom ? !isMoneyString(draft.customZone.fee) : draft.shippingFeeOverride && !isMoneyString(draft.shippingFee)) errors.shippingFee = "Enter an amount such as 50.00 (0.00 for free delivery).";
     if (draft.deliveryInstructions.length > MAX_DELIVERY_INSTRUCTIONS) errors.deliveryInstructions = `At most ${MAX_DELIVERY_INSTRUCTIONS} characters.`;
   } else if (options.pickupLocations.length > 0 && !draft.pickupLocationId) {
     errors.pickupLocationId = "Choose a pickup location.";
@@ -529,7 +548,12 @@ export function validateDraft(draft: EditorDraft, options: Pick<EditorOptions, "
 
 /** Zone selection also decides the governorate the address carries (checkout stores the zone's label there). */
 export function setZone(draft: EditorDraft, zoneId: string, zoneName: string | undefined): EditorDraft {
-  return { ...draft, zoneId, address: { ...draft.address, governorate: zoneName ?? draft.address.governorate } };
+  return { ...draft, zoneId, customZone: { ...draft.customZone, enabled: false }, address: { ...draft.address, governorate: zoneName ?? draft.address.governorate } };
+}
+
+/** The address is left alone: "Uber" is not a governorate, so staff change that field themselves when the order goes somewhere else. */
+export function setCustomZone(draft: EditorDraft, change: Partial<Pick<EditorDraft["customZone"], "name" | "fee">> = {}): EditorDraft {
+  return { ...draft, customZone: { ...draft.customZone, ...change, enabled: true } };
 }
 
 /**

@@ -5,7 +5,7 @@ import { CustomSelect } from "@kira-joo/frontend-toolkit-tailwind/select";
 import type { AdminEditableOrder } from "src/api/order-admin-edit.endpoints";
 import { useStoreFormat } from "src/common/format/store-format";
 import {
-  MAX_DELIVERY_INSTRUCTIONS, MAX_DISCOUNT_REASON, MAX_GIFT_MESSAGE, MAX_ORDER_NOTES, MAX_REASON, setDiscountKind, setGiftWrapEnabled, setMode, setZone,
+  MAX_CUSTOM_ZONE, MAX_DELIVERY_INSTRUCTIONS, MAX_DISCOUNT_REASON, MAX_GIFT_MESSAGE, MAX_ORDER_NOTES, MAX_REASON, setCustomZone, setDiscountKind, setGiftWrapEnabled, setMode, setZone, usesCustomZone,
   type DiscountKind, type EditorAddress,
 } from "./admin-edit-model";
 import { CONTENT_SELECT, END_OF_CONTENT, Section, ToggleField, type SectionProps } from "./editor-ui";
@@ -78,9 +78,13 @@ export function ContactSection({ draft, update, errors, disabled }: SectionProps
 
 /* ----------------------------------------------------------------------------------- fulfilment */
 
+/** The zone select's own entry for a delivery that is not one of the store's zones (a zone's value is its database id). */
+const CUSTOM_ZONE = "custom";
+
 export function FulfilmentSection({ draft, update, errors, disabled, options, modeChangeAllowed }: SectionProps & { options: Options; modeChangeAllowed: boolean }) {
   const canSwitch = modeChangeAllowed && options.modes.length > 1;
   const delivery = draft.mode === "DELIVERY";
+  const custom = usesCustomZone(draft, options);
   const setAddress = (field: keyof EditorAddress, value: string) => update((current) => ({ ...current, address: { ...current.address, [field]: value } }));
   return (
     <Section id="fulfilment" title="Fulfilment">
@@ -103,37 +107,54 @@ export function FulfilmentSection({ draft, update, errors, disabled, options, mo
         <>
           {options.byZone ? (
             <CustomSelect<string>
-              {...CONTENT_SELECT} label="Delivery zone" required value={draft.zoneId} placeholder="Choose a zone…" disabled={disabled} error={errors.zoneId}
-              options={options.zones.map((zone) => ({ value: zone.id, label: zone.name }))}
-              onChange={(id) => update((current) => setZone(current, String(id), options.zones.find((zone) => zone.id === id)?.name))}
+              {...CONTENT_SELECT} label="Delivery zone" required value={custom ? CUSTOM_ZONE : draft.zoneId} placeholder="Choose a zone…" disabled={disabled} error={errors.zoneId}
+              options={[{ value: CUSTOM_ZONE, label: "Custom (type a name and fee)" }, ...options.zones.map((zone) => ({ value: zone.id, label: zone.name }))]}
+              onChange={(id) => update((current) => (id === CUSTOM_ZONE ? setCustomZone(current) : setZone(current, String(id), options.zones.find((zone) => zone.id === id)?.name)))}
             />
+          ) : null}
+          {custom ? (
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <CustomInput
+                label="Custom delivery name" required dir="auto" maxLength={MAX_CUSTOM_ZONE} value={draft.customZone.name} disabled={disabled} error={errors.customZone}
+                description="For this order only: Uber, or a governorate that is not in the list."
+                onChange={(event) => update((current) => setCustomZone(current, { name: event.target.value }))}
+              />
+              <CustomInput
+                label="Delivery fee" required inputMode="decimal" dir="ltr" className="st-figure" value={draft.customZone.fee} disabled={disabled} error={errors.shippingFee}
+                description="Enter 0.00 for free delivery."
+                onChange={(event) => update((current) => setCustomZone(current, { fee: event.target.value }))}
+              />
+            </div>
           ) : null}
           <fieldset disabled={disabled} className="min-w-0">
             <legend className="mb-3 font-medium">Delivery address</legend>
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-              {ADDRESS_LABELS.filter((item) => !(options.byZone && item.field === "governorate")).map((item) => (
+              {ADDRESS_LABELS.filter((item) => !(options.byZone && !custom && item.field === "governorate")).map((item) => (
                 <CustomInput
                   key={item.field} label={item.label} type={item.type} required={item.required} value={draft.address[item.field]}
                   dir={item.ltr ? "ltr" : "auto"} className={item.ltr ? "st-figure" : undefined} error={errors[`address.${item.field}`]}
                   wrapperClassName={item.field === "addressLine1" || item.field === "addressLine2" ? "sm:col-span-2" : undefined}
+                  description={custom && item.field === "governorate" ? "Printed on the invoice. Change it if the order goes to another governorate." : undefined}
                   onChange={(event) => setAddress(item.field, event.target.value)}
                 />
               ))}
             </div>
           </fieldset>
-          <div className="flex min-w-0 flex-col">
-            <ToggleField
-              label="Set the delivery fee by hand" checked={draft.shippingFeeOverride} disabled={disabled}
-              description={draft.shippingFeeOverride ? "Enter 0.00 for free delivery." : "The fee follows the store's delivery rules for the address and zone."}
-              onChange={(on) => update((current) => ({ ...current, shippingFeeOverride: on }))}
-            />
-            {draft.shippingFeeOverride ? (
-              <CustomInput
-                label="Delivery fee" inputMode="decimal" dir="ltr" className="st-figure" value={draft.shippingFee} disabled={disabled} error={errors.shippingFee}
-                onChange={(event) => update((current) => ({ ...current, shippingFee: event.target.value }))}
+          {custom ? null : (
+            <div className="flex min-w-0 flex-col">
+              <ToggleField
+                label="Set the delivery fee by hand" checked={draft.shippingFeeOverride} disabled={disabled}
+                description={draft.shippingFeeOverride ? "Enter 0.00 for free delivery." : "The fee follows the store's delivery rules for the address and zone."}
+                onChange={(on) => update((current) => ({ ...current, shippingFeeOverride: on }))}
               />
-            ) : null}
-          </div>
+              {draft.shippingFeeOverride ? (
+                <CustomInput
+                  label="Delivery fee" inputMode="decimal" dir="ltr" className="st-figure" value={draft.shippingFee} disabled={disabled} error={errors.shippingFee}
+                  onChange={(event) => update((current) => ({ ...current, shippingFee: event.target.value }))}
+                />
+              ) : null}
+            </div>
+          )}
           <CustomTextarea
             label="Delivery instructions" rows={2} maxLength={MAX_DELIVERY_INSTRUCTIONS} dir="auto" value={draft.deliveryInstructions} disabled={disabled}
             description="For the courier: landmarks, gate codes, best time. Printed on the packing slip." error={errors.deliveryInstructions}

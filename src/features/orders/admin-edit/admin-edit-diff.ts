@@ -31,6 +31,9 @@ export function addressLine(address: DraftAddress | undefined): string {
   return [address.recipientName, address.addressLine1, address.addressLine2, address.city, address.governorate, address.postalCode, address.phone].filter(Boolean).join(", ") || dash;
 }
 
+/** The zone's name, marked when staff typed it for this order: a custom "Giza" at its own price is not the store's Giza. */
+const zoneLabel = ({ zone, zoneCustom }: OrderSnapshot["fulfilment"]) => (zoneCustom && zone ? `${zone} (custom)` : clean(zone));
+
 const customNameOf = (line: SnapshotLine) => ({ en: line.customName?.en ?? "", ar: line.customName?.ar ?? "" });
 
 function changedLineFields(before: SnapshotLine, after: SnapshotLine): LineChangeField[] {
@@ -73,7 +76,7 @@ export function diffSnapshots(before: OrderSnapshot, after: OrderSnapshot): Snap
   push("Contact phone", clean(before.contact.phone), clean(after.contact.phone));
   push("Contact email", clean(before.contact.email), clean(after.contact.email));
   push("Fulfilment", before.fulfilment.mode === "DELIVERY" ? "Delivery" : "Pickup", after.fulfilment.mode === "DELIVERY" ? "Delivery" : "Pickup");
-  push("Delivery zone", clean(before.fulfilment.zone), clean(after.fulfilment.zone));
+  push("Delivery zone", zoneLabel(before.fulfilment), zoneLabel(after.fulfilment));
   push("Delivery address", addressLine(before.fulfilment.address), addressLine(after.fulfilment.address));
   push("Pickup location", clean(before.fulfilment.pickupLocation?.name), clean(after.fulfilment.pickupLocation?.name));
   push("Delivery instructions", clean(before.fulfilment.deliveryInstructions), clean(after.fulfilment.deliveryInstructions));

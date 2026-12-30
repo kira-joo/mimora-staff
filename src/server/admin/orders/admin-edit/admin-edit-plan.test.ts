@@ -148,6 +148,14 @@ describe("AdminOrderDraftDto", () => {
     expect(await errors({ ...valid(), discount: { kind: "KEEP" }, giftWrap: { quantity: 0 } })).toEqual([]);
   });
 
+  it("a custom delivery needs a non-blank name and its own fee; 0.00 is one", async () => {
+    const delivery = (fulfilment: object) => errors({ ...valid(), fulfilment: { mode: "DELIVERY", ...fulfilment } });
+    expect(await delivery({ customZone: " Uber ", shippingFeeOverride: "0.00" })).toEqual([]);
+    for (const refused of [{ customZone: "Uber" }, { customZone: "Uber", shippingFeeOverride: null }, { customZone: "Uber", shippingFeeOverride: "cheap" }, { customZone: "  ", shippingFeeOverride: "5" }, { customZone: "x".repeat(101), shippingFeeOverride: "5" }]) {
+      expect(await delivery(refused), JSON.stringify(refused)).not.toEqual([]);
+    }
+  });
+
   it("requires lines, contact and fulfilment, and refuses an unknown discount kind", async () => {
     expect((await errors({})).map((entry) => entry.property).sort()).toEqual(["contact", "fulfilment", "lines"]);
     expect(await errors({ ...valid(), discount: { kind: "BOGO" } })).not.toEqual([]);

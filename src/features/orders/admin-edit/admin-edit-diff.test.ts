@@ -35,6 +35,12 @@ describe("diffing the server's before/after snapshots", () => {
     expect(diffSnapshots(before, after).fields[0]).toEqual({ label: "Contact phone", before: "+201001234567", after: "+201111111111" });
   });
 
+  it("marks a delivery staff typed, even one spelled like the zone it replaces", () => {
+    const zone = (overrides: object) => snapshot({ fulfilment: { ...snapshot().fulfilment, ...overrides } });
+    expect(diffSnapshots(snapshot(), zone({ zoneId: undefined, zone: "Uber", zoneCustom: true })).fields).toEqual([{ label: "Delivery zone", before: "Giza", after: "Uber (custom)" }]);
+    expect(diffSnapshots(snapshot(), zone({ zoneId: undefined, zoneCustom: true })).fields).toEqual([{ label: "Delivery zone", before: "Giza", after: "Giza (custom)" }]);
+  });
+
   it("names the discount source", () => {
     expect(discountSourceLabel({ kind: "NONE" })).toBeUndefined();
     expect(discountSourceLabel({ kind: "PROMOTION", code: "SUMMER10" })).toBe("Promotion SUMMER10");

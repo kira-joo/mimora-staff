@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addCatalogLine, addCustomLine, changeLineVariant, customLineLabel, isVariantChanged, setCustomDescription, setCustomImage, setCustomName, validateCustomItem, EMPTY_CUSTOM_ITEM, editorDraftFromEditable, isDirty, reasonOf, removeLine, setDiscountKind, setGiftWrapEnabled, setLineNote, setLinePrice,
+  addCatalogLine, addCustomLine, changeLineVariant, customLineLabel, isVariantChanged, setCustomDescription, setCustomImage, setCustomName, setCustomZone, validateCustomItem, EMPTY_CUSTOM_ITEM, editorDraftFromEditable, isDirty, reasonOf, removeLine, setDiscountKind, setGiftWrapEnabled, setLineNote, setLinePrice,
   setLinePriceOverride, setLineQuantity, setMode, setZone, stepLineQuantity, toRequestDraft, validateDraft, type CatalogVariantChoice, type EditorDraft,
 } from "./admin-edit-model";
 import { customLine, editable, line, snapshot } from "./admin-edit-fixtures";
@@ -238,6 +238,36 @@ describe("fulfilment", () => {
     expect(setZone(start(), "zone-cairo", "Cairo").address.governorate).toBe("Cairo");
     const noZones = { byZone: false, pickupLocations: [] };
     expect(validateDraft({ ...start(), address: { ...start().address, governorate: "" } }, noZones)["address.governorate"]).toBeTruthy();
+  });
+
+  it("a custom delivery sends its name and fee instead of a zone, and leaves the address's governorate to staff", () => {
+    const draft = setCustomZone(start(), { name: " Uber ", fee: " 140 " });
+    const wire = send(draft).fulfilment;
+    expect(wire).toMatchObject({ customZone: "Uber", shippingFeeOverride: "140", address: { governorate: "Giza" } });
+    expect(wire.zoneId).toBeUndefined();
+    expect(isDirty(start(), draft, order.options)).toBe(true);
+    expect(validateDraft(draft, order.options)).toEqual({});
+  });
+
+  it("a custom delivery needs a name, a fee and a governorate", () => {
+    const empty = setCustomZone({ ...start(), zoneId: "", address: { ...start().address, governorate: " " } });
+    expect(Object.keys(validateDraft(empty, order.options)).sort()).toEqual(["address.governorate", "customZone", "shippingFee"]);
+    expect(validateDraft(setCustomZone(start(), { name: "x".repeat(101), fee: "5" }), order.options).customZone).toBeTruthy();
+  });
+
+  it("changing one's mind: the zone the order had comes back with its own fee, and nothing is left to save", () => {
+    const back = setZone(setCustomZone(start(), { name: "Uber", fee: "140" }), "zone-giza", "Giza");
+    expect(isDirty(start(), back, order.options)).toBe(false);
+  });
+
+  it("opens an order that already has a custom delivery on it, and its fee does not follow to a saved zone", () => {
+    const o = editable();
+    delete o.draft.fulfilment.zoneId;
+    Object.assign(o.draft.fulfilment, { customZone: "Uber", shippingFeeOverride: "140.00" });
+    o.current = snapshot({ shippingFee: "140.00", shippingFeeOverridden: true, fulfilment: { ...o.current.fulfilment, zoneId: undefined, zone: "Uber", zoneCustom: true } });
+    const draft = editorDraftFromEditable(o);
+    expect(toRequestDraft(draft, o.options).fulfilment).toMatchObject({ customZone: "Uber", shippingFeeOverride: "140.00" });
+    expect(toRequestDraft(setZone(draft, "zone-cairo", "Cairo"), o.options).fulfilment).toMatchObject({ zoneId: "zone-cairo", shippingFeeOverride: null, address: { governorate: "Cairo" } });
   });
 
   it("omits zoneId when the store does not price by zone", () => {

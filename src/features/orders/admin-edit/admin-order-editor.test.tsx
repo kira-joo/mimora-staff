@@ -81,6 +81,21 @@ describe("AdminOrderEditor — the order fixture", () => {
     }
   });
 
+  it("a custom delivery opens with its name, its fee and the governorate to edit, and without the by-hand fee switch", () => {
+    const o = editable();
+    delete o.draft.fulfilment.zoneId;
+    Object.assign(o.draft.fulfilment, { customZone: "Uber", shippingFeeOverride: "140.00" });
+    o.current.fulfilment = { ...o.current.fulfilment, zoneId: undefined, zone: "Uber", zoneCustom: true };
+    const out = render(o);
+    expect(out).toContain("Custom (type a name and fee)");
+    expect(out).toContain('value="Uber"');
+    expect(out).toContain('value="140.00"');
+    expect(out).toMatch(/<label[^>]*>Governorate/);
+    expect(out).not.toContain("Set the delivery fee by hand");
+    expect(html).not.toContain("Custom delivery name");
+    expect(html).not.toMatch(/<label[^>]*>Governorate/);
+  });
+
   it("shows no mode switch when the status cannot change mode, and says why", () => {
     const out = render(editable({ modeChangeAllowed: false, status: "SHIPPED", stockAdjusts: false }));
     expect(out).not.toContain("How the customer receives the order");

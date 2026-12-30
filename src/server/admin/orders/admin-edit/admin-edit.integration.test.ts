@@ -18,6 +18,7 @@ import { getInvoiceByOrderId } from "../../../invoices/get-invoice";
 import { getOrderDetailAdmin } from "../get-order-detail";
 import { getGuestOrderLink } from "../get-guest-order-link";
 import { getPackingSlip } from "../get-fulfilment-documents";
+import { transitionOrderStatus } from "../transition-order-status";
 import type { DraftCatalogLine, DraftLine } from "./admin-edit.types";
 import { getAdminEditableOrder, previewAdminOrderEdit, saveAdminOrderEdit } from "./admin-edit";
 import { editOrder, editedAt, linesOf, num, placeGuestOrder, placedAt, reload, seedWorld, staffId, stockOf, wipe, type World } from "./admin-edit-fixtures";
@@ -317,6 +318,73 @@ describe("contact, address, delivery", () => {
     await editOrder(orderId, (draft) => { draft.lines[0]!.quantity = 3; });
     const order = (await reload(orderId))!;
     expect([num(order.fulfilment.fee), order.fulfilment.zone]).toEqual([25, "Cairo"]);
+  });
+
+  it("a custom delivery: staff's own name and fee, no zone behind it, and the customer's governorate and promise left as they were", async () => {
+    const { orderId, orderNumber } = await placeGuestOrder(world);
+    const before = (await reload(orderId))!;
+    const { quote } = await editOrder(orderId, (draft) => { delete draft.fulfilment.zoneId; draft.fulfilment.customZone = "Uber"; draft.fulfilment.shippingFeeOverride = "140.00"; });
+    expect(quote.after).toMatchObject({ shippingFee: "140.00", shippingFeeOverridden: true, total: "340.00", fulfilment: { zone: "Uber", zoneCustom: true, address: { governorate: "Cairo" } } });
+    const order = (await reload(orderId))!;
+    expect(order.fulfilment).toMatchObject({ mode: "DELIVERY", zone: "Uber", zoneCustom: true, addressSnapshot: { city: "Cairo", governorate: "Cairo" } });
+    expect([order.fulfilment.zoneId, num(order.fulfilment.fee), num(order.total)]).toEqual([undefined, 140, 340]);
+    expect([order.fulfilment.dispatchBy, order.fulfilment.promisedWindow]).toEqual([before.fulfilment.dispatchBy, before.fulfilment.promisedWindow]);
+    const audit = (await ActivityLogModel.findOne({ entityId: orderId, action: "edit" }).lean())!;
+    expect(audit.changes).toMatchObject({ fulfilment: { before: { shippingFee: "25.00" }, after: { customZone: "Uber", shippingFee: "140.00" } } });
+
+    // What everyone else reads: the fee and the real governorate on the customer's order, the invoice and the slip.
+    const shop = await getOrderDetail({ guestOrderId: orderId, orderNumber, now: editedAt });
+    expect([num(shop.fulfilment.fee), num(shop.total), shop.fulfilment.addressSnapshot?.governorate]).toEqual([140, 340, "Cairo"]);
+    const invoice = await getInvoiceByOrderId(orderId);
+    expect([num(invoice.shipping), num(invoice.total), invoice.fulfilment.address?.governorate]).toEqual([140, 340, "Cairo"]);
+    expect((await getPackingSlip(orderId)).shipTo).toMatchObject({ governorate: "Cairo", zone: "Uber" });
+
+    // Reopened, it is still that delivery: untouched it is no change, and an unrelated edit keeps it.
+    const editable = await getAdminEditableOrder(orderId);
+    expect(editable.draft.fulfilment).toMatchObject({ customZone: "Uber", shippingFeeOverride: "140.00" });
+    expect(editable.draft.fulfilment.zoneId).toBeUndefined();
+    await expect(editOrder(orderId, () => undefined)).rejects.toThrow("There are no changes to save.");
+    await editOrder(orderId, (draft) => { draft.lines[0]!.quantity = 3; });
+    await editOrder(orderId, (draft) => { delete draft.fulfilment.customZone; draft.fulfilment.shippingFeeOverride = null; draft.notes = "Call first"; });
+    const kept = (await reload(orderId))!;
+    expect([kept.fulfilment.zone, kept.fulfilment.zoneCustom, num(kept.fulfilment.fee)]).toEqual(["Uber", true, 140]);
+
+    // Confirming has no zone to re-date from: the promise the customer has stands.
+    await transitionOrderStatus({ orderId, to: "CONFIRMED", staffId, now: editedAt });
+    expect((await reload(orderId))!.fulfilment.promisedWindow).toEqual(before.fulfilment.promisedWindow);
+
+    // Back to a saved zone: its own fee and governorate, and nothing custom left behind.
+    await editOrder(orderId, (draft) => { delete draft.fulfilment.customZone; draft.fulfilment.zoneId = String(world.zones.aswan._id); draft.fulfilment.shippingFeeOverride = null; });
+    const back = (await reload(orderId))!;
+    expect([back.fulfilment.zone, back.fulfilment.zoneCustom, String(back.fulfilment.zoneId), num(back.fulfilment.fee), back.fulfilment.addressSnapshot?.governorate]).toEqual(["Aswan", undefined, String(world.zones.aswan._id), 60, "Aswan"]);
+  });
+
+  it("a custom delivery spelled like a saved zone keeps its own fee, and an unlisted governorate goes on the address when staff type it there", async () => {
+    const { orderId } = await placeGuestOrder(world);
+    const custom = (name: string, fee: string, governorate?: string) => editOrder(orderId, (draft) => {
+      delete draft.fulfilment.zoneId; draft.fulfilment.customZone = name; draft.fulfilment.shippingFeeOverride = fee;
+      if (governorate) draft.fulfilment.address!.governorate = governorate;
+    });
+    await custom("Aswan", "10.00");
+    expect((await getAdminEditableOrder(orderId)).draft.fulfilment).toMatchObject({ customZone: "Aswan", shippingFeeOverride: "10.00" });
+    await editOrder(orderId, (draft) => { draft.lines[0]!.quantity = 1; });
+    let order = (await reload(orderId))!;
+    expect([num(order.fulfilment.fee), order.fulfilment.zoneCustom, order.fulfilment.zoneId]).toEqual([10, true, undefined]);
+    await custom("مطروح", "0.00", "مطروح");
+    order = (await reload(orderId))!;
+    expect([order.fulfilment.zone, order.fulfilment.addressSnapshot?.governorate, num(order.fulfilment.fee), num(order.total)]).toEqual(["مطروح", "مطروح", 0, 100]);
+  });
+
+  it("a custom delivery needs a fee and no saved zone beside it; a pickup order can become one, with no arrival window promised", async () => {
+    const { orderId } = await placeGuestOrder(world, { mode: "PICKUP" });
+    const address = { recipientName: "Sara", phone: "+201001112223", addressLine1: "9 Test St", city: "Cairo", governorate: "Cairo" };
+    await expect(editOrder(orderId, (draft) => { draft.fulfilment = { mode: "DELIVERY", address, customZone: "Uber" }; })).rejects.toThrow("Set the delivery fee for a custom delivery.");
+    await expect(editOrder(orderId, (draft) => { draft.fulfilment = { mode: "DELIVERY", address, customZone: "Uber", shippingFeeOverride: "5", zoneId: String(world.zones.cairo._id) }; })).rejects.toThrow("not both");
+    await editOrder(orderId, (draft) => { draft.fulfilment = { mode: "DELIVERY", address, customZone: "Uber", shippingFeeOverride: "90.00" }; });
+    const order = (await reload(orderId))!;
+    expect(order.fulfilment).toMatchObject({ mode: "DELIVERY", zone: "Uber", zoneCustom: true });
+    expect([num(order.fulfilment.fee), num(order.total), order.fulfilment.promisedWindow, order.fulfilment.pickupLocationSnapshot]).toEqual([90, 290, undefined, undefined]);
+    expect(order.fulfilment.dispatchBy).toBeDefined();
   });
 
   it("switches DELIVERY to PICKUP and back in PLACED: pickup is free, the address is dropped, the location snapshotted", async () => {

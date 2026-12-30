@@ -325,8 +325,8 @@ export async function saveAdminOrderEdit(id: string, input: AdminEditSaveDto, st
         contactFieldsChanged: changedFields(before.contact, quote.after.contact),
         addressFieldsChanged: changedFields(before.fulfilment.address, quote.after.fulfilment.address),
         fulfilment: {
-          before: { mode: before.fulfilment.mode, zoneId: before.fulfilment.zoneId, pickupLocation: before.fulfilment.pickupLocation?.name, shippingFee: before.shippingFee, shippingFeeOverridden: before.shippingFeeOverridden },
-          after: { mode: quote.after.fulfilment.mode, zoneId: quote.after.fulfilment.zoneId, pickupLocation: quote.after.fulfilment.pickupLocation?.name, shippingFee: quote.after.shippingFee, shippingFeeOverridden: quote.after.shippingFeeOverridden },
+          before: { mode: before.fulfilment.mode, zoneId: before.fulfilment.zoneId, ...(before.fulfilment.zoneCustom ? { customZone: before.fulfilment.zone } : {}), pickupLocation: before.fulfilment.pickupLocation?.name, shippingFee: before.shippingFee, shippingFeeOverridden: before.shippingFeeOverridden },
+          after: { mode: quote.after.fulfilment.mode, zoneId: quote.after.fulfilment.zoneId, ...(quote.after.fulfilment.zoneCustom ? { customZone: quote.after.fulfilment.zone } : {}), pickupLocation: quote.after.fulfilment.pickupLocation?.name, shippingFee: quote.after.shippingFee, shippingFeeOverridden: quote.after.shippingFeeOverridden },
         },
         deliveryInstructionsChanged: before.fulfilment.deliveryInstructions !== quote.after.fulfilment.deliveryInstructions,
         giftWrap: { before: before.giftWrap, after: quote.after.giftWrap },
