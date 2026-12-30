@@ -87,7 +87,7 @@ describe("AdminOrderEditor — the order fixture", () => {
     Object.assign(o.draft.fulfilment, { customZone: "Uber", shippingFeeOverride: "140.00" });
     o.current.fulfilment = { ...o.current.fulfilment, zoneId: undefined, zone: "Uber", zoneCustom: true };
     const out = render(o);
-    expect(out).toContain("Custom (type a name and fee)");
+    expect(out).toContain("Custom delivery name");
     expect(out).toContain('value="Uber"');
     expect(out).toContain('value="140.00"');
     expect(out).toMatch(/<label[^>]*>Governorate/);
